@@ -59,6 +59,7 @@ on. Each setting shows where its value comes from (the default, a config file, `
 | `mcp.writes` | `BROFO_MCP_WRITES` | `false` | adds the MCP tools that change bookmarks |
 | `mcp.folders` | — | none | limits MCP writes to these folders; see [write scopes](tools/mcp.md#write-scopes) |
 | `mcp.clients` | — | none | per-client `writes` and `folders`, by the name the client reports |
+| `writeback.enabled` | — | `true` | `false` stops every write into a browser: `apply` and the API refuse, and nothing is read first; applies without a restart |
 | `writeback.mode` | — | `ask` | `merge`, `replace`, or `ask` each time; see [write-back](tools/write-back.md) |
 | `writeback.route` | — | `ask` | `file`, `extension`, or `ask` each time |
 | `writeback.read` | — | `ask` | how the extension route reads the profile now: `extension`, `file`, or `ask` |

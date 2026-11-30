@@ -117,6 +117,10 @@ func (s *Server) previewWriteback(w http.ResponseWriter, r *http.Request) {
 // applyWriteback reads the browser again, refuses if it changed since the preview, and writes the plan through its
 // extension, which saves the browser first; then reads it back and plans again to verify. Owner only.
 func (s *Server) applyWriteback(w http.ResponseWriter, r *http.Request) {
+	if !s.fresh().Writeback.Enabled {
+		writeErr(w, 403, "writing back into a browser is switched off (writeback.enabled in Settings)")
+		return
+	}
 	var in writebackIn
 	if !decode(w, r, &in) {
 		return

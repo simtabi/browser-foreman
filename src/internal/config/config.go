@@ -102,9 +102,12 @@ type MCPScope struct {
 // Writeback is how `browser-foreman apply` writes a cleaned workspace into a browser: each choice is a value, or
 // "ask" (the default) to be asked every time.
 type Writeback struct {
-	Read  string `json:"read" choices:"ask,file,extension" help:"Where a write-back reads the browser's bookmarks first."` // where the dry run reads the profile now: file, extension or ask
-	Route string `json:"route" choices:"ask,file,extension" help:"How a write-back reaches the browser."`                  // how the write reaches it: file, extension or ask
-	Mode  string `json:"mode" choices:"ask,merge,replace" help:"Merge into the browser's bookmarks, or replace them."`     // merge, replace or ask
+	// Enabled lets a write-back change a browser's bookmarks at all; off, `apply` and the API's write-back refuse,
+	// and a cleaned workspace stays in Browser Foreman until it is exported or the switch goes back on.
+	Enabled bool   `json:"enabled" ui:"live" help:"Let a write-back change a browser's bookmarks. Off, nothing is written to a browser."`
+	Read    string `json:"read" choices:"ask,file,extension" help:"Where a write-back reads the browser's bookmarks first."` // where the dry run reads the profile now: file, extension or ask
+	Route   string `json:"route" choices:"ask,file,extension" help:"How a write-back reaches the browser."`                  // how the write reaches it: file, extension or ask
+	Mode    string `json:"mode" choices:"ask,merge,replace" help:"Merge into the browser's bookmarks, or replace them."`     // merge, replace or ask
 }
 
 // AI is who answers AI jobs (suggested tags, duplicate verdicts) as soon as they are made: nobody (none, the
@@ -182,7 +185,7 @@ func Defaults() Config {
 		Storage:   Storage{Driver: "sqlite"},
 		Webhooks:  Webhooks{Timeout: Duration{10 * time.Second}, Attempts: 5},
 		Auth:      Auth{SessionTTL: Duration{24 * time.Hour}},
-		Writeback: Writeback{Read: "ask", Route: "ask", Mode: "ask"},
+		Writeback: Writeback{Enabled: true, Read: "ask", Route: "ask", Mode: "ask"},
 		Notify:    Notify{Desktop: true},
 		AI:        AI{Provider: "none", Effort: "low", OllamaURL: "http://127.0.0.1:11434", OpenAIURL: "https://api.openai.com/v1"},
 		Settings:  Settings{Edit: "safe"},

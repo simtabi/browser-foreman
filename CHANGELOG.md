@@ -12,6 +12,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
   and gone back.
 - `browser-foreman mcp register|unregister|status` and Settings › Assistants register the MCP server with Claude: a
   project folder's `.mcp.json`, Claude Code for every folder, or the Claude desktop app. Each file is backed up first.
+- `writeback.enabled` (on by default) switches off every write into a browser; `apply` and the API then refuse.
+- A Chrome export carries Chromium's own checksum, so Chrome loads it as a profile's Bookmarks file.
 - Turning `mcp.writes` on or off reaches a running MCP server within seconds, without a restart.
 
 ### Fixed

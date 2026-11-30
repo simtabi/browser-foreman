@@ -96,8 +96,8 @@ func TestValidateRefusesUnsafeOrBrokenSettings(t *testing.T) {
 		t.Errorf("accounts mode may listen widely: %v", err)
 	}
 	c = Defaults()
-	if c.Writeback != (Writeback{Read: "ask", Route: "ask", Mode: "ask"}) {
-		t.Errorf("write-back choices are asked unless set: %+v", c.Writeback)
+	if c.Writeback != (Writeback{Enabled: true, Read: "ask", Route: "ask", Mode: "ask"}) {
+		t.Errorf("write-back is on, and its choices asked, unless set: %+v", c.Writeback)
 	}
 	c.Writeback = Writeback{Read: "extension", Route: "file", Mode: "replace"}
 	if err := c.Validate(); err != nil {

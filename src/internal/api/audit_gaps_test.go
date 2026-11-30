@@ -123,3 +123,13 @@ func TestHistoryEntriesSayWhoMadeThem(t *testing.T) {
 		t.Errorf("the assistant's undo: %q by %q, want %q", undo.Op, undo.By, trash.By+" via MCP")
 	}
 }
+
+// With writeback.enabled off, the API never writes into a browser, before it reads anything.
+func TestWritebackSwitchedOffRefuses(t *testing.T) {
+	s := seeded(t)
+	s.Cfg.Writeback.Enabled = false
+	w := send(s.Handler(), "POST", "/api/v1/writeback/apply", `{"workspace":"main","base":"export","browser":"Google Chrome","mode":"merge"}`)
+	if w.Code != 403 || !strings.Contains(w.Body.String(), "switched off") {
+		t.Fatalf("a write-back with the switch off: %d %s", w.Code, w.Body)
+	}
+}

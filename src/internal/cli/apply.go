@@ -124,6 +124,9 @@ func applyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if !c.Writeback.Enabled {
+				return errors.New("writing back into a browser is switched off: set writeback.enabled to true (Settings, or the configuration file)")
+			}
 			// A flag wins; else the configuration, unless it says "ask".
 			setting := func(flag, cfg string) string {
 				if flag != "" || cfg == "ask" {
