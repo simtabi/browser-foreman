@@ -14,9 +14,13 @@ import (
 // slow answer is reported as slow, not as a server that is not running.
 func TestTheCLIWaitsLongerThanTheServerMayWaitForAWebhook(t *testing.T) {
 	var c config.Config
+	c.Webhooks.Timeout, c.Webhooks.Attempts = config.Duration{Duration: 10 * time.Second}, 5 // the defaults
+	if w := callTimeout(c); w <= 60*time.Second {
+		t.Fatalf("waits %s for a test the server gives 60s (10s for each of 5 tries, and one more)", w)
+	}
 	c.Webhooks.Timeout = config.Duration{Duration: 2 * time.Minute}
-	if w := callTimeout(c); w <= 2*time.Minute {
-		t.Fatalf("waits %s for a webhook the server may wait 2m for", w)
+	if w := callTimeout(c); w <= 12*time.Minute {
+		t.Fatalf("waits %s for a test the server gives 12m", w)
 	}
 	c.Webhooks.Timeout = config.Duration{Duration: time.Second}
 	if w := callTimeout(c); w < 30*time.Second {

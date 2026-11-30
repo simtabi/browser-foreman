@@ -62,10 +62,11 @@ func callServer(ctx context.Context, c config.Config, method, path string, body,
 	return json.Unmarshal(raw, out)
 }
 
-// callTimeout is how long a call to the server waits: 30 seconds, or longer than the server may wait for a webhook's
-// receiver (webhooks.timeout, up to 2 minutes), so `webhook test` hears the server's own answer.
+// callTimeout is how long a call to the server waits: 30 seconds, or longer than the server gives a webhook test
+// (webhooks.timeout for each of webhooks.attempts tries, plus one for the waits between them), so `webhook test`
+// hears the server's own answer.
 func callTimeout(c config.Config) time.Duration {
-	return max(30*time.Second, c.Webhooks.Timeout.Duration+15*time.Second)
+	return max(30*time.Second, c.Webhooks.Timeout.Duration*time.Duration(c.Webhooks.Attempts+1)+15*time.Second)
 }
 
 // unreachable says why a call got no answer: a server that is slow is not a server that is not running.
