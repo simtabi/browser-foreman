@@ -7,6 +7,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Added
 
+- The link re-check card says which outside services a run asks (GitHub, through `gh`, and the Stack Exchange API).
+  History entries with no recorded author read "not recorded"; write-back's own entries are recorded as write-back.
 - Each history entry records who made it (`by`): the user, the API token's name when one was used, "via MCP" for the
   assistant, and `cli` or `ai` for those. The history view shows it, with counts of the changes kept, undone, redone
   and gone back.
@@ -20,6 +22,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Fixed
 
+- A restore reads its file a piece at a time (one workspace, tree or tab snapshot at once) instead of holding the
+  whole file in memory before reading any of it.
 - An edit whose save had not finished when the tab closed is kept in the browser and sent on the next load; if the
   bookmarks changed meanwhile, the page asks before restoring it. The page shows Saving… and Saved.
 - A tab snapshot saved while private pages were kept stops showing them, to the page and the assistant, as soon as

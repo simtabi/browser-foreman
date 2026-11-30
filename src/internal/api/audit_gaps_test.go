@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"crypto/rand"
 	"encoding/json"
 	"net/http/httptest"
@@ -192,5 +193,37 @@ func TestRestoreBacksUpFirst(t *testing.T) {
 	b, err := ReadBackup(f)
 	if err != nil || len(b.Workspaces) != 1 {
 		t.Fatalf("the saved copy holds what was there before the restore (one workspace): %d %v", len(b.Workspaces), err)
+	}
+}
+
+// A restore reads its file a piece at a time: the same result as decoding the whole document, unknown keys skipped,
+// null lists and maps empty, and a cut-off file still yields the workspaces before the cut (Decode on the whole
+// document would yield none, because it holds every byte before it parses any).
+func TestBackupIsReadInPieces(t *testing.T) {
+	s := seeded(t)
+	h := s.Handler()
+	_ = send(h, "POST", "/api/v1/workspaces", `{"id":"other","name":"Other"}`)
+	w := send(h, "GET", "/api/v1/backup", "")
+	whole, err := ReadBackup(bytes.NewReader(w.Body.Bytes()))
+	if err != nil || len(whole.Workspaces) != 2 {
+		t.Fatalf("read: %d workspaces, %v", len(whole.Workspaces), err)
+	}
+	plain, _ := json.Marshal(whole)
+	var want store.Backup
+	if err := json.Unmarshal(plain, &want); err != nil {
+		t.Fatal(err)
+	}
+	a, _ := json.Marshal(want)
+	if b, _ := json.Marshal(whole); !bytes.Equal(a, b) {
+		t.Fatal("reading in pieces differs from decoding the whole document")
+	}
+	odd := `{"format":"` + whole.Format + `","version":1,"later":{"x":[1,2]},"workspaces":null,"trees":null,"links":null}`
+	if b, err := ReadBackup(strings.NewReader(odd)); err != nil || b.Format != whole.Format || len(b.Workspaces) != 0 {
+		t.Fatalf("unknown keys and nulls: %+v %v", b, err)
+	}
+	cut := plain[:bytes.Index(plain, []byte(`"workspace":{"id":"other"`))+5]
+	got, err := decodeBackup(json.NewDecoder(bytes.NewReader(cut)))
+	if err == nil || len(got.Workspaces) != 1 {
+		t.Fatalf("a cut-off file: %d workspaces read before the cut, err %v", len(got.Workspaces), err)
 	}
 }

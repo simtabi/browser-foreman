@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -88,8 +89,138 @@ func ReadBackup(r io.Reader) (store.Backup, error) {
 		defer zr.Close()
 		src = io.LimitReader(zr, 4*maxBackup)
 	}
-	err := json.NewDecoder(src).Decode(&b)
-	return b, err
+	return decodeBackup(json.NewDecoder(src))
+}
+
+// decodeBackup reads a backup one piece at a time: each workspace, tree, link result, tab snapshot and tab note is
+// decoded on its own, so only that piece's raw JSON is held at once, never the whole file (which Decode on the
+// document would buffer before parsing). Unknown keys are skipped, as Decode would; a null list or map is empty.
+func decodeBackup(dec *json.Decoder) (store.Backup, error) {
+	var b store.Backup
+	if err := expectDelim(dec, '{'); err != nil {
+		return b, err
+	}
+	for dec.More() {
+		t, err := dec.Token()
+		if err != nil {
+			return b, err
+		}
+		key, _ := t.(string)
+		switch key {
+		case "format":
+			err = dec.Decode(&b.Format)
+		case "version":
+			err = dec.Decode(&b.Version)
+		case "created":
+			err = dec.Decode(&b.Created)
+		case "prefs":
+			err = dec.Decode(&b.Prefs)
+		case "workspaces":
+			err = eachInList(dec, func() error {
+				var w store.BackupWorkspace
+				if err := dec.Decode(&w); err != nil {
+					return err
+				}
+				b.Workspaces = append(b.Workspaces, w)
+				return nil
+			})
+		case "tabs":
+			err = eachInList(dec, func() error {
+				var x store.TabSnapshot
+				if err := dec.Decode(&x); err != nil {
+					return err
+				}
+				b.Tabs = append(b.Tabs, x)
+				return nil
+			})
+		case "tab_notes":
+			err = eachInList(dec, func() error {
+				var x store.TabNote
+				if err := dec.Decode(&x); err != nil {
+					return err
+				}
+				b.TabNotes = append(b.TabNotes, x)
+				return nil
+			})
+		case "trees":
+			b.Trees = map[string]store.Tree{}
+			err = eachInMap(dec, func(k string) error {
+				var x store.Tree
+				if err := dec.Decode(&x); err != nil {
+					return err
+				}
+				b.Trees[k] = x
+				return nil
+			})
+		case "links":
+			b.Links = map[string]store.LinkResult{}
+			err = eachInMap(dec, func(k string) error {
+				var x store.LinkResult
+				if err := dec.Decode(&x); err != nil {
+					return err
+				}
+				b.Links[k] = x
+				return nil
+			})
+		default:
+			var skip json.RawMessage
+			err = dec.Decode(&skip)
+		}
+		if err != nil {
+			return b, fmt.Errorf("%s: %w", key, err)
+		}
+	}
+	return b, expectDelim(dec, '}')
+}
+
+func expectDelim(dec *json.Decoder, want json.Delim) error {
+	t, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if d, ok := t.(json.Delim); !ok || d != want {
+		return fmt.Errorf("expected %q, found %v", want, t)
+	}
+	return nil
+}
+
+// eachInList calls one for each element of a JSON array (nothing for null), with the decoder at that element.
+func eachInList(dec *json.Decoder, one func() error) error {
+	t, err := dec.Token()
+	if err != nil || t == nil {
+		return err
+	}
+	if d, ok := t.(json.Delim); !ok || d != '[' {
+		return fmt.Errorf("expected a list, found %v", t)
+	}
+	for dec.More() {
+		if err := one(); err != nil {
+			return err
+		}
+	}
+	return expectDelim(dec, ']')
+}
+
+// eachInMap calls one for each key of a JSON object (nothing for null), with the decoder at that key's value.
+func eachInMap(dec *json.Decoder, one func(key string) error) error {
+	t, err := dec.Token()
+	if err != nil || t == nil {
+		return err
+	}
+	if d, ok := t.(json.Delim); !ok || d != '{' {
+		return fmt.Errorf("expected an object, found %v", t)
+	}
+	for dec.More() {
+		k, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		key, _ := k.(string)
+		if err := one(key); err != nil {
+			return err
+		}
+	}
+	return expectDelim(dec, '}')
 }
 
 // restore adds what a backup holds and replaces nothing (store.Restore).
