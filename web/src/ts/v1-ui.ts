@@ -10,13 +10,14 @@ import { DataTable, avatar, by, nameCell } from "./datatable";
 import { RangePicker } from "./rangepick";
 import { lookPicker, wsBadge } from "./wslook";
 import { busy } from "./busy";
+import { progress } from "./history-progress";
 import { isWeb } from "./tabs";
 import { bridgeStale, extensionConnect, extensionHello, type ExtensionHello } from "./bridge";
 import { type DGroup, startsTicked, trashOps } from "./dupes";
 import { version as EXT_VERSION } from "../../package.json";  // the extension's manifest takes the same version
 
 interface Info { id: string; name: string; head: number; notes?: string; locked?: boolean; archived?: boolean; deleted?: string; bookmarks?: number; color?: string; icon?: string }
-interface Entry { seq: number; at: string; op: string; summary: string }
+interface Entry { seq: number; at: string; op: string; summary: string; by?: string; undid?: number; redone?: number }
 interface V1 {
   v1: true; id: string; locked: boolean; workspace: Info; workspaces: Info[];
   call<T>(method: string, path: string, body?: unknown): Promise<T>;
@@ -71,7 +72,7 @@ function install(W: V1): void {
     const head = W.workspace.head;
     const table = new DataTable<Entry>({
       noun: "changes", size: 25, sizes: [25, 50, 100], placeholder: "Search changes…",
-      search: (e, q) => e.summary.toLowerCase().includes(q) || e.op.includes(q),
+      search: (e, q) => e.summary.toLowerCase().includes(q) || e.op.includes(q) || (e.by ?? "").toLowerCase().includes(q),
       empty: { title: "No changes yet", text: "Every change made here is kept, and any of them can be gone back to.", icon: "ti-history" },
       columns: [
         { label: "#", cls: "w-1 text-secondary", sort: by(e => e.seq), cell: e => String(e.seq) },
@@ -80,6 +81,7 @@ function install(W: V1): void {
           d.append(t); if (e.seq === head) d.append(el("span", "badge bg-primary-lt", "now")); return d;
         } },
         { label: "Kind", cls: "d-none d-md-table-cell", sort: by(e => e.op), cell: e => { const [label, cls] = OPS[e.op] ?? [e.op, "bg-secondary-lt"]; return el("span", `badge ${cls}`, label); } },
+        { label: "By", cls: "d-none d-lg-table-cell", sort: by(e => e.by ?? ""), cell: e => el("span", "text-secondary", e.by || "—") },
         { label: "When", cls: "d-none d-sm-table-cell", sort: by(e => Date.parse(e.at)), cell: e => el("span", "text-secondary", fmtDate(Date.parse(e.at) / 1000)) },
       ],
       primary: e => e.seq < head && !W.locked ? { label: "Go back here", icon: "ti-arrow-back-up", fn: async () => {
@@ -94,7 +96,11 @@ function install(W: V1): void {
     // Opens at once with placeholder rows; the history fills them in when it arrives.
     table.loading("Loading every change in this workspace…");
     showModal("#v1History");
-    try { table.rows([...(await W.call<{ history: Entry[] }>("GET", ws("/history"))).history].reverse()); }
+    try {
+      const all = (await W.call<{ history: Entry[] }>("GET", ws("/history"))).history;
+      note.append(el("div", "text-secondary small mt-1", progress(all, head)));
+      table.rows([...all].reverse());
+    }
     catch (e) { table.rows([]); fail(e); }
   }
 

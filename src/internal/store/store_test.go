@@ -150,33 +150,36 @@ func TestUndoRedoAreEntriesToo(t *testing.T) {
 		_, _ = s.Commit(ctx, "w", 1, Change{Op: "edit", Summary: "add b", Tree: tree("a", "b")}, t0)
 		_, _ = s.Commit(ctx, "w", 2, Change{Op: "edit", Summary: "add c", Tree: tree("a", "b", "c")}, t0)
 		state := func() []string { tr, _, _ := s.State(ctx, "w", 0); return titles(tr) }
-		if _, err := Undo(ctx, s, "w", t0); err != nil || len(state()) != 2 {
+		if _, err := Undo(ctx, s, "w", "tester", t0); err != nil || len(state()) != 2 {
 			t.Fatalf("undo 1: %v %v", state(), err)
 		}
-		if _, err := Undo(ctx, s, "w", t0); err != nil || len(state()) != 1 {
+		if _, err := Undo(ctx, s, "w", "tester", t0); err != nil || len(state()) != 1 {
 			t.Fatalf("undo 2: %v %v", state(), err)
 		}
-		if _, err := Undo(ctx, s, "w", t0); !errors.Is(err, ErrNothing) {
+		if _, err := Undo(ctx, s, "w", "tester", t0); !errors.Is(err, ErrNothing) {
 			t.Fatalf("the import must not be undone: %v", err)
 		}
-		if _, err := Redo(ctx, s, "w", t0); err != nil || len(state()) != 2 {
+		if _, err := Redo(ctx, s, "w", "tester", t0); err != nil || len(state()) != 2 {
 			t.Fatalf("redo 1: %v %v", state(), err)
 		}
-		if _, err := Redo(ctx, s, "w", t0); err != nil || len(state()) != 3 {
+		if _, err := Redo(ctx, s, "w", "tester", t0); err != nil || len(state()) != 3 {
 			t.Fatalf("redo 2: %v %v", state(), err)
 		}
-		if _, err := Redo(ctx, s, "w", t0); !errors.Is(err, ErrNothing) {
+		if _, err := Redo(ctx, s, "w", "tester", t0); !errors.Is(err, ErrNothing) {
 			t.Fatalf("nothing left to redo: %v", err)
 		}
-		_, _ = Undo(ctx, s, "w", t0)
+		_, _ = Undo(ctx, s, "w", "tester", t0)
 		w, _ := s.Workspace(ctx, "w")
 		_, _ = s.Commit(ctx, "w", w.Head, Change{Op: "edit", Summary: "new branch", Tree: tree("a", "b", "z")}, t0)
-		if _, err := Redo(ctx, s, "w", t0); !errors.Is(err, ErrNothing) {
+		if _, err := Redo(ctx, s, "w", "tester", t0); !errors.Is(err, ErrNothing) {
 			t.Fatalf("a new change must clear redo: %v", err)
 		}
 		h, _ := s.History(ctx, "w")
 		if len(h) != 9 {
 			t.Fatalf("every step is kept: %d entries", len(h))
+		}
+		if h[3].Op != "undo" || h[3].By != "tester" {
+			t.Fatalf("an undo records who made it: %+v", h[3])
 		}
 	})
 }
@@ -210,7 +213,7 @@ func TestMigrateCopiesEverythingBothWays(t *testing.T) {
 	_, _ = src.CreateWorkspace(ctx, "w", "Work", t0)
 	_, _ = src.Commit(ctx, "w", 0, Change{Op: "import", Summary: "import", Tree: tree("a")}, t0)
 	_, _ = src.Commit(ctx, "w", 1, Change{Op: "edit", Summary: "add b", Tree: tree("a", "b")}, t0.Add(time.Hour))
-	_, _ = Undo(ctx, src, "w", t0.Add(2*time.Hour))
+	_, _ = Undo(ctx, src, "w", "tester", t0.Add(2*time.Hour))
 	_ = src.SaveTabs(ctx, TabSnapshot{ID: "s1", At: t0, Reason: "manual", Windows: json.RawMessage(`[]`)})
 	for _, pair := range [][2]Store{{src, dst}, {dst, back}} {
 		ws, n, err := Migrate(ctx, pair[0], pair[1])
@@ -220,7 +223,7 @@ func TestMigrateCopiesEverythingBothWays(t *testing.T) {
 	}
 	h1, _ := src.History(ctx, "w")
 	h2, _ := back.History(ctx, "w")
-	if len(h2) != 3 || h2[2].Op != "undo" || h2[2].Undid != 2 || !h2[1].At.Equal(h1[1].At) || h2[1].Snap != h1[1].Snap {
+	if len(h2) != 3 || h2[2].Op != "undo" || h2[2].Undid != 2 || h2[2].By != "tester" || !h2[1].At.Equal(h1[1].At) || h2[1].Snap != h1[1].Snap {
 		t.Fatalf("history changed on the way: %+v vs %+v", h2, h1)
 	}
 	if _, err := back.TabSnapshot(ctx, "s1"); err != nil {
@@ -229,7 +232,7 @@ func TestMigrateCopiesEverythingBothWays(t *testing.T) {
 	if _, _, err := Migrate(ctx, src, back); err == nil {
 		t.Fatal("migrating onto an existing workspace must refuse")
 	}
-	if _, err := Redo(ctx, back, "w", t0); err != nil {
+	if _, err := Redo(ctx, back, "w", "tester", t0); err != nil {
 		t.Fatalf("undo/redo state survives the move: %v", err)
 	}
 }

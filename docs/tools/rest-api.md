@@ -46,7 +46,7 @@ role each needs in `x-role`); a test fails if a route and the document ever disa
 | `POST` | `/api/v1/webhooks/{id}/test` | owner | sends a `webhook.test` event now; `200` with the delivery record |
 | `GET` | `/api/v1/workspaces` | viewer | `200 {"workspaces": [{id, name, created, head, bookmarks, folders}]}` |
 | `GET` | `/api/v1/workspaces/{id}` | viewer | the workspace, its last entry, its tree and `can` (what undo and redo would act on); `?at=N` for the tree after entry N |
-| `GET` | `/api/v1/workspaces/{id}/history` | viewer | `200 {"history": [entries, oldest first]}` |
+| `GET` | `/api/v1/workspaces/{id}/history` | viewer | `200 {"history": [entries, oldest first]}`; each entry has `by`, who made it (a user, with the token's name when one was used, and "via MCP" for the assistant) |
 | `POST` | `/api/v1/workspaces` | editor | body `{id, name}`; `201`, or `409` if the id is taken |
 | `POST` | `/api/v1/workspaces/{id}/import` | editor | the body is a bookmarks file (Chrome JSON or exported HTML, up to 64 MiB); replaces the tree as one entry; `?name=` labels it |
 | `POST` | `/api/v1/workspaces/{id}/sources` | editor | merges files (the body, or multipart `file` parts, up to 20) and `?from=` another workspace into this one, as one entry; copies of a page go to the Trash as duplicates (a copy the Trash already holds as a duplicate of the same kept bookmark is not added again); `?separate=1` keeps each source's folders apart; answers `added`, `duplicates`, `already_in_trash`, `folders` |

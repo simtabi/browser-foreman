@@ -147,7 +147,7 @@ func Restore(ctx context.Context, s Store, b Backup, now time.Time) (Restored, e
 			}
 			created = append(created, id)
 			for _, e := range bw.History {
-				c := Change{Op: e.Op, Summary: e.Summary, Tree: b.Trees[e.Snap], Undid: e.Undid, Redone: e.Redone}
+				c := Change{Op: e.Op, Summary: e.Summary, Tree: b.Trees[e.Snap], Undid: e.Undid, Redone: e.Redone, By: e.By}
 				if _, err := s.Commit(ctx, id, e.Seq-1, c, e.At); err != nil {
 					return fmt.Errorf("workspace %s entry %d: %w", id, e.Seq, err)
 				}

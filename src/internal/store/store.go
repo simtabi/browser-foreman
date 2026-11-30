@@ -177,6 +177,7 @@ type Entry struct {
 	Snap    string    `json:"snap"`             // the tree afterwards, by content hash
 	Undid   int       `json:"undid,omitempty"`  // undo: the entry it took back
 	Redone  int       `json:"redone,omitempty"` // redo: the entry it put back
+	By      string    `json:"by,omitempty"`     // who made it: a user name, "user (token name)", or the program (cli, mcp, ai)
 }
 
 // Change is what a caller asks to record.
@@ -186,6 +187,7 @@ type Change struct {
 	Tree    Tree
 	Undid   int
 	Redone  int
+	By      string
 }
 
 // TabSnapshot is the open windows and tabs at one moment, as the browsers reported them.

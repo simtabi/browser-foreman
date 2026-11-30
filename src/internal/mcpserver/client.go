@@ -74,6 +74,7 @@ func (a *API) do(ctx context.Context, method, path string, body any, out any) er
 		return err
 	}
 	req.Header.Set("Authorization", "Bearer "+a.Token)
+	req.Header.Set("X-Brofo-Client", "mcp") // labels history entries; grants nothing
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}

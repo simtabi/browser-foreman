@@ -255,7 +255,7 @@ func (s *JSONStore) Commit(_ context.Context, id string, base int, c Change, at 
 			return Entry{}, err
 		}
 	}
-	e := Entry{Seq: w.Head + 1, At: at.UTC(), Op: c.Op, Summary: c.Summary, Base: base, Snap: hash, Undid: c.Undid, Redone: c.Redone}
+	e := Entry{Seq: w.Head + 1, At: at.UTC(), Op: c.Op, Summary: c.Summary, Base: base, Snap: hash, Undid: c.Undid, Redone: c.Redone, By: c.By}
 	line, _ := json.Marshal(e)
 	f, err := os.OpenFile(filepath.Join(s.wsDir(id), "history.jsonl"), os.O_WRONLY|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {

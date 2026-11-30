@@ -62,6 +62,24 @@ func (s *Server) who(r *http.Request) (Principal, bool) {
 	return Principal{}, false
 }
 
+// By names the caller in a history entry: the user, with the API token's name when a token was used
+// ("imani (deploy script)", "imani (extension:chrome)"), or "local" for the configured token in local mode.
+func (p Principal) By() string {
+	if p.tokenName != "" {
+		return p.User + " (" + p.tokenName + ")"
+	}
+	return p.User
+}
+
+// by is the caller as a history entry records it: Principal.By, plus "via MCP" when the request came from this
+// program's MCP server, which says so in X-Brofo-Client. The header only labels the entry; it grants nothing.
+func by(r *http.Request) string {
+	if r.Header.Get("X-Brofo-Client") == "mcp" {
+		return principal(r).By() + " via MCP"
+	}
+	return principal(r).By()
+}
+
 type ctxKey struct{}
 
 func principal(r *http.Request) Principal { p, _ := r.Context().Value(ctxKey{}).(Principal); return p }

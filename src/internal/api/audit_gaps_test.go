@@ -1,9 +1,12 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/simtabi/browser-foreman/src/internal/store"
 )
 
 // Behaviour the 2026-11-30 audit found with no test of its own.
@@ -97,5 +100,26 @@ func TestSaveLinksRefusedWhenLocked(t *testing.T) {
 	w := send(h, "POST", "/api/v1/workspaces/main/save-links", `{"links":[{"url":"https://example.com/","title":"Example"}]}`)
 	if w.Code != 423 {
 		t.Fatalf("save-links on a locked workspace: %d %s, want 423", w.Code, w.Body)
+	}
+}
+
+// Every history entry says who made it, and a change sent by the MCP server says so too.
+func TestHistoryEntriesSayWhoMadeThem(t *testing.T) {
+	h := seeded(t).Handler()
+	_ = send(h, "POST", "/api/v1/workspaces/main/trash", `{"ids":["go"]}`)
+	_ = send(h, "POST", "/api/v1/workspaces/main/undo", "", "X-Brofo-Client", "mcp")
+	var got struct {
+		History []store.Entry `json:"history"`
+	}
+	w := send(h, "GET", "/api/v1/workspaces/main/history", "")
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.History) < 3 {
+		t.Fatalf("history: %v %s", err, w.Body)
+	}
+	trash, undo := got.History[len(got.History)-2], got.History[len(got.History)-1]
+	if trash.By == "" || strings.Contains(trash.By, "MCP") {
+		t.Errorf("the page's change: by %q", trash.By)
+	}
+	if undo.Op != "undo" || undo.By != trash.By+" via MCP" {
+		t.Errorf("the assistant's undo: %q by %q, want %q", undo.Op, undo.By, trash.By+" via MCP")
 	}
 }

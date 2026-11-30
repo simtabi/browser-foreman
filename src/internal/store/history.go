@@ -32,9 +32,9 @@ func Stacks(h []Entry) (undo, redo []int) {
 
 var ErrNothing = errors.New("nothing to do")
 
-// Undo takes back the last change: a new entry whose tree is the state before it. The first entry (the import that
+// Undo takes back the last change, recorded as made by by: a new entry whose tree is the state before it. The first entry (the import that
 // created the workspace) cannot be undone.
-func Undo(ctx context.Context, s Store, wsID string, at time.Time) (Entry, error) {
+func Undo(ctx context.Context, s Store, wsID, by string, at time.Time) (Entry, error) {
 	h, err := s.History(ctx, wsID)
 	if err != nil {
 		return Entry{}, err
@@ -48,11 +48,11 @@ func Undo(ctx context.Context, s Store, wsID string, at time.Time) (Entry, error
 	if err != nil {
 		return Entry{}, err
 	}
-	return s.Commit(ctx, wsID, h[len(h)-1].Seq, Change{Op: "undo", Summary: "Undid: " + h[last-1].Summary, Tree: tree, Undid: last}, at)
+	return s.Commit(ctx, wsID, h[len(h)-1].Seq, Change{Op: "undo", Summary: "Undid: " + h[last-1].Summary, Tree: tree, Undid: last, By: by}, at)
 }
 
 // Redo puts back the last change Undo took back, until a new change is made.
-func Redo(ctx context.Context, s Store, wsID string, at time.Time) (Entry, error) {
+func Redo(ctx context.Context, s Store, wsID, by string, at time.Time) (Entry, error) {
 	h, err := s.History(ctx, wsID)
 	if err != nil {
 		return Entry{}, err
@@ -66,7 +66,7 @@ func Redo(ctx context.Context, s Store, wsID string, at time.Time) (Entry, error
 	if err != nil {
 		return Entry{}, err
 	}
-	return s.Commit(ctx, wsID, h[len(h)-1].Seq, Change{Op: "redo", Summary: "Redid: " + h[target-1].Summary, Tree: tree, Redone: target}, at)
+	return s.Commit(ctx, wsID, h[len(h)-1].Seq, Change{Op: "redo", Summary: "Redid: " + h[target-1].Summary, Tree: tree, Redone: target, By: by}, at)
 }
 
 // Migrate copies every workspace (with its whole history, entry by entry, times and all), every user and API token,
@@ -95,7 +95,7 @@ func Migrate(ctx context.Context, src, dst Store) (workspaces, entries int, err 
 			if err != nil {
 				return workspaces, entries, err
 			}
-			if _, err := dst.Commit(ctx, w.ID, e.Seq-1, Change{Op: e.Op, Summary: e.Summary, Tree: tree, Undid: e.Undid, Redone: e.Redone}, e.At); err != nil {
+			if _, err := dst.Commit(ctx, w.ID, e.Seq-1, Change{Op: e.Op, Summary: e.Summary, Tree: tree, Undid: e.Undid, Redone: e.Redone, By: e.By}, e.At); err != nil {
 				return workspaces, entries, fmt.Errorf("workspace %s entry %d: %w", w.ID, e.Seq, err)
 			}
 			entries++

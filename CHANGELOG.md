@@ -5,7 +5,20 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- Each history entry records who made it (`by`): the user, the API token's name when one was used, "via MCP" for the
+  assistant, and `cli` or `ai` for those. The history view shows it, with counts of the changes kept, undone, redone
+  and gone back.
+- `browser-foreman mcp register|unregister|status` and Settings › Assistants register the MCP server with Claude: a
+  project folder's `.mcp.json`, Claude Code for every folder, or the Claude desktop app. Each file is backed up first.
+- Turning `mcp.writes` on or off reaches a running MCP server within seconds, without a restart.
+
 ### Fixed
+
+- An edit whose save had not finished when the tab closed is kept in the browser and sent on the next load; if the
+  bookmarks changed meanwhile, the page asks before restoring it. The page shows Saving… and Saved.
+- The merged-duplicates download answers 404 when nothing was merged, and a deleted workspace's history answers 410.
 
 - Writing back into Firefox through its extension lines its roots up by Firefox's own ids (menu, toolbar, unfiled,
   mobile). It read them by Chromium's positions, which took the Bookmarks Menu for the bar and planned to remove the

@@ -30,7 +30,7 @@ func TestRenameNotesLockArchive(t *testing.T) {
 		if _, err := s.Commit(ctx, "main", 2, Change{Op: "edit", Summary: "z", Tree: tree("go")}, t0); !errors.Is(err, ErrLocked) {
 			t.Fatalf("a locked workspace took a change: %v", err)
 		}
-		if _, err := Undo(ctx, s, "main", t0); !errors.Is(err, ErrLocked) {
+		if _, err := Undo(ctx, s, "main", "tester", t0); !errors.Is(err, ErrLocked) {
 			t.Fatal("undo got past the lock")
 		}
 		got.Locked = false

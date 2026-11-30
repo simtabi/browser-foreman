@@ -56,7 +56,7 @@ func importCmd() *cobra.Command {
 			}
 			bm, fo := tree.Count()
 			e, err := s.Commit(ctx, wsID, 0, store.Change{Op: "import",
-				Summary: fmt.Sprintf("Imported %d bookmarks in %d folders from %s (%s)", bm, fo, filepath.Base(args[0]), format), Tree: tree}, now)
+				Summary: fmt.Sprintf("Imported %d bookmarks in %d folders from %s (%s)", bm, fo, filepath.Base(args[0]), format), Tree: tree, By: "cli"}, now)
 			if err != nil {
 				return err
 			}
@@ -123,7 +123,7 @@ func workspaceCmd() *cobra.Command {
 	})
 	for _, op := range []struct {
 		name, short string
-		run         func(context.Context, store.Store, string, time.Time) (store.Entry, error)
+		run         func(context.Context, store.Store, string, string, time.Time) (store.Entry, error)
 	}{{"undo", "Take back the last change (as a new entry, so it can be redone)", store.Undo}, {"redo", "Put back the last change undo took back", store.Redo}} {
 		c.AddCommand(&cobra.Command{
 			Use: op.name + " ID", Short: op.short, Args: cobra.ExactArgs(1),
@@ -133,7 +133,7 @@ func workspaceCmd() *cobra.Command {
 					return err
 				}
 				defer s.Close()
-				e, err := op.run(context.Background(), s, args[0], time.Now())
+				e, err := op.run(context.Background(), s, args[0], "cli", time.Now())
 				if err != nil {
 					return err
 				}

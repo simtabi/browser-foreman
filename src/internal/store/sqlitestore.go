@@ -94,6 +94,7 @@ func openSQL(db sqlDB) (*SQLiteStore, error) {
 	_, _ = db.Exec(`ALTER TABLE workspace_meta ADD COLUMN deleted TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE workspace_meta ADD COLUMN color TEXT NOT NULL DEFAULT ''`)
 	_, _ = db.Exec(`ALTER TABLE workspace_meta ADD COLUMN icon TEXT NOT NULL DEFAULT ''`)
+	_, _ = db.Exec(`ALTER TABLE entries ADD COLUMN by_who TEXT NOT NULL DEFAULT ''`)
 	// Each snapshot's tab pool, listed with the row; rows saved before it existed take it from their document once.
 	if _, err := db.Exec(`ALTER TABLE tabs ADD COLUMN pool TEXT NOT NULL DEFAULT ''`); err == nil && !db.pg {
 		_, _ = db.Exec(`UPDATE tabs SET pool = COALESCE(json_extract(windows, '$.workspace'), '') WHERE json_valid(windows)`)
@@ -230,9 +231,9 @@ func (s *SQLiteStore) Commit(ctx context.Context, id string, base int, c Change,
 	if _, err := tx.ExecContext(ctx, `INSERT INTO snapshots (hash, body) VALUES (?, ?) ON CONFLICT (hash) DO NOTHING`, hash, packed); err != nil {
 		return Entry{}, err
 	}
-	e := Entry{Seq: head + 1, At: at.UTC(), Op: c.Op, Summary: c.Summary, Base: base, Snap: hash, Undid: c.Undid, Redone: c.Redone}
-	if _, err := tx.ExecContext(ctx, `INSERT INTO entries (ws, seq, at, op, summary, base, snap, undid, redone) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, e.Seq, e.At.Format(ts), e.Op, e.Summary, e.Base, e.Snap, e.Undid, e.Redone); err != nil {
+	e := Entry{Seq: head + 1, At: at.UTC(), Op: c.Op, Summary: c.Summary, Base: base, Snap: hash, Undid: c.Undid, Redone: c.Redone, By: c.By}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO entries (ws, seq, at, op, summary, base, snap, undid, redone, by_who) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, e.Seq, e.At.Format(ts), e.Op, e.Summary, e.Base, e.Snap, e.Undid, e.Redone, e.By); err != nil {
 		return Entry{}, err
 	}
 	return e, tx.Commit()
@@ -242,7 +243,7 @@ func (s *SQLiteStore) History(ctx context.Context, id string) ([]Entry, error) {
 	if _, err := s.Workspace(ctx, id); err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT seq, at, op, summary, base, snap, undid, redone FROM entries WHERE ws = ? ORDER BY seq`, id)
+	rows, err := s.db.QueryContext(ctx, `SELECT seq, at, op, summary, base, snap, undid, redone, by_who FROM entries WHERE ws = ? ORDER BY seq`, id)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +252,7 @@ func (s *SQLiteStore) History(ctx context.Context, id string) ([]Entry, error) {
 	for rows.Next() {
 		var e Entry
 		var at string
-		if err := rows.Scan(&e.Seq, &at, &e.Op, &e.Summary, &e.Base, &e.Snap, &e.Undid, &e.Redone); err != nil {
+		if err := rows.Scan(&e.Seq, &at, &e.Op, &e.Summary, &e.Base, &e.Snap, &e.Undid, &e.Redone, &e.By); err != nil {
 			return nil, err
 		}
 		e.At, _ = time.Parse(tsRead, at)
@@ -261,10 +262,10 @@ func (s *SQLiteStore) History(ctx context.Context, id string) ([]Entry, error) {
 }
 
 func (s *SQLiteStore) State(ctx context.Context, id string, seq int) (Tree, Entry, error) {
-	q := `SELECT e.seq, e.at, e.op, e.summary, e.base, e.snap, e.undid, e.redone, s.body FROM entries e JOIN snapshots s ON s.hash = e.snap
+	q := `SELECT e.seq, e.at, e.op, e.summary, e.base, e.snap, e.undid, e.redone, e.by_who, s.body FROM entries e JOIN snapshots s ON s.hash = e.snap
 	  WHERE e.ws = ? AND e.seq = ?`
 	if seq == 0 {
-		q = `SELECT e.seq, e.at, e.op, e.summary, e.base, e.snap, e.undid, e.redone, s.body FROM entries e JOIN snapshots s ON s.hash = e.snap
+		q = `SELECT e.seq, e.at, e.op, e.summary, e.base, e.snap, e.undid, e.redone, e.by_who, s.body FROM entries e JOIN snapshots s ON s.hash = e.snap
 	  WHERE e.ws = ? AND e.seq = (SELECT MAX(seq) FROM entries WHERE ws = ?)`
 	}
 	args := []any{id, seq}
@@ -274,7 +275,7 @@ func (s *SQLiteStore) State(ctx context.Context, id string, seq int) (Tree, Entr
 	var e Entry
 	var at string
 	var body []byte
-	err := s.db.QueryRowContext(ctx, q, args...).Scan(&e.Seq, &at, &e.Op, &e.Summary, &e.Base, &e.Snap, &e.Undid, &e.Redone, &body)
+	err := s.db.QueryRowContext(ctx, q, args...).Scan(&e.Seq, &at, &e.Op, &e.Summary, &e.Base, &e.Snap, &e.Undid, &e.Redone, &e.By, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Tree{}, Entry{}, ErrNotFound
 	}

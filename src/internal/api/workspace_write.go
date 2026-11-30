@@ -82,6 +82,9 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, x store.Workspac
 // commitWith is commit, adding extra's keys to the answer; after, when set, runs once the entry is stored and before
 // the answer is written.
 func (s *Server) commitWith(w http.ResponseWriter, r *http.Request, x store.Workspace, saw int, given bool, viaHeader bool, c store.Change, events []edit.Event, kind string, extra map[string]any, after func(store.Entry) error) {
+	if c.By == "" {
+		c.By = by(r)
+	}
 	b := x.Head
 	if given {
 		b = saw
@@ -324,7 +327,7 @@ func (s *Server) undoRedo(op string) http.HandlerFunc {
 		if op == "redo" {
 			run, kind = store.Redo, "redone"
 		}
-		e, err := run(r.Context(), s.Data, x.ID, s.Now())
+		e, err := run(r.Context(), s.Data, x.ID, by(r), s.Now())
 		if errors.Is(err, store.ErrLocked) {
 			writeErr(w, http.StatusLocked, err.Error())
 			return

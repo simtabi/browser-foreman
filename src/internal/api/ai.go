@@ -417,7 +417,7 @@ func (s *Server) applyResults(ctx context.Context, j ai.Job, r ai.Results) (stor
 	if err != nil {
 		return store.Entry{}, err
 	}
-	e, err := s.Data.Commit(ctx, x.ID, x.Head, store.Change{Op: "edit", Summary: summary, Tree: next}, s.Now())
+	e, err := s.Data.Commit(ctx, x.ID, x.Head, store.Change{Op: "edit", Summary: summary, Tree: next, By: "ai"}, s.Now())
 	if err != nil {
 		return store.Entry{}, err
 	}
