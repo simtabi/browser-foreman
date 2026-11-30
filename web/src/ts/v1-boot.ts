@@ -35,16 +35,6 @@ if (boot) {
     if (boot.auth.csrf) h["X-CSRF-Token"] = boot.auth.csrf;
     return h;
   };
-  // The last page closed with a save still on its way, and this one was rendered before it landed: once the
-  // workspace's head moves past it (within 3 seconds), load again to show the saved tree.
-  const sentAt = waitPast(sessionStorage, boot.workspace.id, boot.workspace.head);
-  if (sentAt !== null) void (async () => {
-    for (let i = 0; i < 15; i++) {
-      await new Promise(r => setTimeout(r, 200));
-      const j = await fetch(base, { headers: headers() }).then(r => r.json()).catch(() => null) as { workspace?: { head: number } } | null;
-      if (j?.workspace && j.workspace.head > sentAt) return location.reload();
-    }
-  })();
   // This is the workspace in use now: background tab snapshots are saved into its pool (its own, or the shared one).
   // A viewer may not change that, and the page works the same either way.
   void fetch(`${base}/open`, { method: "POST", headers: headers() }).catch(() => undefined);
@@ -113,6 +103,18 @@ if (boot) {
   const schedule = (): void => { clearTimeout(timer); if (document.visibilityState === "hidden") { flush(); return; } timer = setTimeout(flush, 400); };
   document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && timer) flush(); });
   addEventListener("pagehide", () => { if (timer) flush(); });
+  // The last page closed with a save still on its way, and this one was rendered before it landed: once the
+  // workspace's head moves past it (within 3 seconds), load again to show the saved tree, unless an edit was made on
+  // this page meanwhile (its own save then carries it, and a reload would drop what is still on its timer).
+  const sentAt = waitPast(sessionStorage, boot.workspace.id, boot.workspace.head);
+  if (sentAt !== null) void (async () => {
+    for (let i = 0; i < 15; i++) {
+      await new Promise(r => setTimeout(r, 200));
+      const j = await fetch(base, { headers: headers() }).then(r => r.json()).catch(() => null) as { workspace?: { head: number } } | null;
+      if (timer || sending || lastSent) return; // an edit made on this page since: its own save shows the tree
+      if (j?.workspace && j.workspace.head > sentAt) return location.reload();
+    }
+  })();
   // The page holds an edit for its own short timer before handing it over (page.ts persist); it registers how to hand
   // it over at once, so an undo or a dialog right after an edit finds it here.
   let flushPage = (): void => {};
