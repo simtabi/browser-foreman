@@ -12,8 +12,7 @@ import (
 func (s *JSONStore) notesFile() string { return filepath.Join(s.root, "tab_notes.json") }
 
 func (s *JSONStore) SetTabNote(_ context.Context, n TabNote) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[TabNote](s.notesFile())
 	if err != nil {
 		return err
@@ -28,8 +27,7 @@ func (s *JSONStore) SetTabNote(_ context.Context, n TabNote) error {
 }
 
 func (s *JSONStore) TabNotes(_ context.Context) ([]TabNote, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[TabNote](s.notesFile())
 	if err != nil {
 		return nil, err
@@ -48,8 +46,7 @@ func (s *JSONStore) TabNotes(_ context.Context) ([]TabNote, error) {
 }
 
 func (s *JSONStore) DeleteTabs(_ context.Context, ids []string) (int, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	n := 0
 	for _, id := range ids {
 		if ValidID(id) != nil {

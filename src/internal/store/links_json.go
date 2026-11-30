@@ -10,8 +10,7 @@ import (
 func (s *JSONStore) linksFile() string { return filepath.Join(s.root, "links.json") }
 
 func (s *JSONStore) SaveLinks(_ context.Context, rs []LinkResult) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[LinkResult](s.linksFile())
 	if err != nil {
 		return err
@@ -23,8 +22,7 @@ func (s *JSONStore) SaveLinks(_ context.Context, rs []LinkResult) error {
 }
 
 func (s *JSONStore) Links(_ context.Context, urls []string) (map[string]LinkResult, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[LinkResult](s.linksFile())
 	if err != nil || urls == nil {
 		return m, err
