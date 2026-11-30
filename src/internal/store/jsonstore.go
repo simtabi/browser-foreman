@@ -375,6 +375,9 @@ func (s *JSONStore) PurgeWorkspace(_ context.Context, id string) error {
 		return err
 	}
 	for _, d := range dirs {
+		if !d.IsDir() {
+			continue // a stray file, such as Finder's .DS_Store; every folder still counts, so no snapshot in use is lost
+		}
 		h, err := s.history(d.Name())
 		if err != nil {
 			return err
