@@ -73,3 +73,30 @@ func TestABookmarkMovedIntoMobileIsNotThereTwice(t *testing.T) {
 		t.Fatalf("replace: %v", err)
 	}
 }
+
+// Only a move into Mobile made by the profile alone is taken silently. A bookmark the cleanup changed that is in
+// Mobile (the cleanup moved it out, or renamed it while the profile moved it in) shows as a conflict: the preview
+// says so rather than dropping the cleanup's change.
+func TestACleanupChangeToABookmarkInMobileIsAConflict(t *testing.T) {
+	cases := map[string]struct{ base, ours, theirs store.Tree }{
+		"the cleanup moved it out of Mobile": {
+			base:   tree(f("n1", "Bookmarks bar"), f("n2", "Other bookmarks"), f("n4", "Mobile bookmarks", b("n3", "X", "https://x.example/"))),
+			ours:   tree(f("w1", "Bookmarks bar", b("w3", "X", "https://x.example/")), f("w2", "Other bookmarks")),
+			theirs: chromeTree(nil, nil, []*store.Node{b("5", "X", "https://x.example/")}),
+		},
+		"the cleanup renamed it as the profile moved it into Mobile": {
+			base:   tree(f("n1", "Bookmarks bar", b("n3", "X", "https://x.example/")), f("n2", "Other bookmarks")),
+			ours:   tree(f("w1", "Bookmarks bar", b("w3", "X better", "https://x.example/")), f("w2", "Other bookmarks")),
+			theirs: chromeTree(nil, nil, []*store.Node{b("5", "X", "https://x.example/")}),
+		},
+	}
+	for name, c := range cases {
+		_, rep, err := Plan(c.base, c.ours, c.theirs, Merge)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(rep.Conflicts) != 1 {
+			t.Errorf("%s: conflicts %v, report empty %v; want the one conflict", name, titles(rep.Conflicts), rep.Empty())
+		}
+	}
+}

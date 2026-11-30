@@ -358,13 +358,20 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 		if x == nil || mode == Replace {
 			continue
 		}
-		if strings.HasPrefix(tx.parent.path, Mobile) {
-			detach(x) // the profile moved it into Mobile bookmarks, which the target keeps as the profile has it
-			delete(tl.marks, k)
-			continue
-		}
 		oursMoved := o.marks[k] != nil && place(o.marks[k]) != place(bx)
 		oursRenamed := o.marks[k] != nil && clean(o.marks[k].n.Title) != clean(bx.n.Title)
+		if strings.HasPrefix(tx.parent.path, Mobile) {
+			// The target keeps Mobile bookmarks as the profile has it. A move into it made by the profile alone is
+			// taken; any change the cleanup made to a bookmark there is a conflict the preview shows, and the cleanup's
+			// copy is written beside Mobile's own.
+			if !strings.HasPrefix(bx.parent.path, Mobile) && !oursMoved && !oursRenamed {
+				detach(x)
+				delete(tl.marks, k)
+			} else {
+				rep.Conflicts = append(rep.Conflicts, item(x))
+			}
+			continue
+		}
 		if place(tx) != place(bx) {
 			if oursMoved && place(tx) == place(o.marks[k]) {
 				// both moved it to the same folder: nothing to decide
