@@ -469,8 +469,9 @@ func (s *Server) listAIJobs(w http.ResponseWriter, _ *http.Request) {
 // nextAIJobs hands out pending jobs (and ones whose lease ran out) to whoever answers them, such as an MCP client.
 func (s *Server) nextAIJobs(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Max int    `json:"max"`
-		By  string `json:"by"`
+		Max int      `json:"max"`
+		By  string   `json:"by"`
+		IDs []string `json:"ids"` // when given, only these jobs may be taken: a folder-scoped client names those it may answer
 	}
 	if !decode(w, r, &in) {
 		return
@@ -479,6 +480,10 @@ func (s *Server) nextAIJobs(w http.ResponseWriter, r *http.Request) {
 		in.Max = 1
 	}
 	in.Max = min(in.Max, 5)
+	only := map[string]bool{}
+	for _, id := range in.IDs {
+		only[id] = true
+	}
 	now := s.Now()
 	s.aiLock()
 	var out []ai.Job
@@ -486,6 +491,9 @@ func (s *Server) nextAIJobs(w http.ResponseWriter, r *http.Request) {
 		j := s.ai.jobs[id]
 		if len(out) == in.Max {
 			break
+		}
+		if in.IDs != nil && !only[id] {
+			continue
 		}
 		if j.State == ai.Pending || (j.State == ai.Working && now.After(j.Lease)) {
 			j.State, j.Lease, j.By = ai.Working, now.Add(jobLease), in.By
