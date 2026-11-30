@@ -283,10 +283,11 @@ func unix(s string) int64 {
 func clean(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > 1000 {
-		s = s[:1000]
-		for !utf8.ValidString(s) { // cut between characters, never through one
-			s = s[:len(s)-1]
+		end := 1000
+		for end > 0 && !utf8.RuneStart(s[end]) { // cut between characters, never through one
+			end--
 		}
+		s = s[:end]
 	}
 	return s
 }
