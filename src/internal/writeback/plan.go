@@ -192,18 +192,20 @@ type node struct {
 // laid is a tree laid out by role: its three roots, its bookmarks by key and its folders by path.
 type laid struct {
 	roots   map[string]*node
+	src     map[string][]*store.Node // each root's items as the tree holds them, from every top folder of that role
 	marks   map[string]*node
 	folders map[string]*node
 	order   []*node // bookmarks in document order
 }
 
-// layout reads t by role, the role of each top folder given by role: a fixed one is left out, and anything else at
-// the top with no role belongs to Other.
-func layout(t store.Tree, role map[*store.Node]string) (*laid, error) {
+// layout reads t by role, the role of each top folder given by role: a fixed one is left out, two top folders of one
+// role are one root, and anything else at the top belongs to the root loose names (Other; Firefox's menu, whose
+// items its HTML export writes at the top).
+func layout(t store.Tree, role map[*store.Node]string, loose string) (*laid, error) {
 	if t.Root == nil {
 		return nil, errors.New("an empty tree")
 	}
-	l := &laid{roots: map[string]*node{}, marks: map[string]*node{}, folders: map[string]*node{}}
+	l := &laid{roots: map[string]*node{}, src: map[string][]*store.Node{}, marks: map[string]*node{}, folders: map[string]*node{}}
 	seen := map[string]int{}
 	same := map[string]int{} // folders seen per path: the second "Work" beside the first is Work#2
 	var walk func(p *node, kids []*store.Node)
@@ -231,20 +233,24 @@ func layout(t store.Tree, role map[*store.Node]string) (*laid, error) {
 		l.roots[r] = &node{n: &store.Node{Kind: store.KindFolder}, path: r}
 		l.folders[r] = l.roots[r]
 	}
-	var loose []*store.Node
+	var rest []*store.Node
 	for _, top := range t.Root.Children {
 		r := role[top]
 		if r == fixed {
 			continue
 		}
 		if r == "" {
-			loose = append(loose, top)
+			rest = append(rest, top)
 			continue
 		}
-		l.roots[r].n = top
+		if l.roots[r].n.ID == "" && l.roots[r].n.Title == "" {
+			l.roots[r].n = top
+		}
+		l.src[r] = append(l.src[r], top.Children...)
 		walk(l.roots[r], top.Children)
 	}
-	walk(l.roots[Other], loose)
+	l.src[loose] = append(l.src[loose], rest...)
+	walk(l.roots[loose], rest)
 	return l, nil
 }
 
@@ -266,15 +272,19 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 			fixedIDs[top.ID] = true
 		}
 	}
-	b, err := layout(base, titleRoles(base, menu, fixedIDs))
+	loose := Other
+	if menu {
+		loose = Menu
+	}
+	b, err := layout(base, titleRoles(base, menu, fixedIDs), loose)
 	if err != nil {
 		return store.Tree{}, Report{}, fmt.Errorf("base: %w", err)
 	}
-	o, err := layout(ours, titleRoles(ours, menu, fixedIDs))
+	o, err := layout(ours, titleRoles(ours, menu, fixedIDs), loose)
 	if err != nil {
 		return store.Tree{}, Report{}, fmt.Errorf("ours: %w", err)
 	}
-	th, err := layout(theirs, theirRoles)
+	th, err := layout(theirs, theirRoles, Other)
 	if err != nil {
 		return store.Tree{}, Report{}, fmt.Errorf("theirs: %w", err)
 	}
@@ -294,14 +304,16 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 	targetRoles := map[*store.Node]string{}
 	copies := map[*store.Node]*store.Node{}
 	for _, r := range append(slices.Clone(roles), Menu) {
-		src := o.roots[r].n
+		from := o
 		if r == Mobile {
-			src = th.roots[Mobile].n
+			from = th
 		}
+		root := from.roots[r].n
+		src := &store.Node{ID: root.ID, Kind: store.KindFolder, Title: root.Title, Children: from.src[r]}
 		t[r] = copyNode(src, &rep, r != Mobile, copies)
 		targetRoles[t[r]] = r
 	}
-	tl, _ := layout(store.Tree{Root: &store.Node{Kind: store.KindFolder, Children: []*store.Node{t[Bar], t[Other], t[Mobile], t[Menu]}}}, targetRoles)
+	tl, _ := layout(store.Tree{Root: &store.Node{Kind: store.KindFolder, Children: []*store.Node{t[Bar], t[Other], t[Mobile], t[Menu]}}}, targetRoles, Other)
 	// The target's bookmarks keep the keys of what they were copied from.
 	keyOf := map[*store.Node]string{}
 	for _, l := range []*laid{o, th} {
@@ -315,6 +327,9 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 	for _, x := range tl.order {
 		if k, ok := keyOf[x.n]; ok {
 			x.key = k
+		}
+		if strings.HasPrefix(x.parent.path, Mobile) {
+			x.key = "mobile:" + x.key // Mobile's own copy, kept as the profile has it, never the cleanup's copy
 		}
 		tl.marks[x.key] = x
 	}
@@ -341,6 +356,11 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 		}
 		x := tl.marks[k]
 		if x == nil || mode == Replace {
+			continue
+		}
+		if strings.HasPrefix(tx.parent.path, Mobile) {
+			detach(x) // the profile moved it into Mobile bookmarks, which the target keeps as the profile has it
+			delete(tl.marks, k)
 			continue
 		}
 		oursMoved := o.marks[k] != nil && place(o.marks[k]) != place(bx)
@@ -385,6 +405,15 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 		t[r].ID, t[r].Title = th.roots[r].n.ID, th.roots[r].n.Title
 		used[t[r].ID] = true
 	}
+	// Mobile bookmarks keeps the profile's own ids: nothing elsewhere may take one of them.
+	var keep func(n *store.Node)
+	keep = func(n *store.Node) {
+		for _, c := range n.Children {
+			used[c.ID] = true
+			keep(c)
+		}
+	}
+	keep(t[Mobile])
 	folders := matchFolders(tl, th, used)
 	n := 0
 	var assign func(x *node)
@@ -457,6 +486,10 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 		}
 	}
 	target := store.Tree{Root: &store.Node{ID: theirs.Root.ID, Kind: store.KindFolder, Title: theirs.Root.Title, Children: top}}
+	// A plan that would give one id to two nodes, or otherwise make a tree the store refuses, is never written.
+	if err := target.Validate(); err != nil {
+		return store.Tree{}, Report{}, fmt.Errorf("the plan is not a valid tree, so nothing is written: %w", err)
+	}
 	diff(&rep, theirs, target)
 	return target, rep, nil
 }
