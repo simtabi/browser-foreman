@@ -184,7 +184,8 @@ type node struct {
 	n      *store.Node
 	parent *node
 	path   string // role, then normalised folder titles, joined by "/"
-	key    string // bookmarks: the address key and its occurrence ("…#2")
+	addr   string // bookmarks: the address key
+	key    string // bookmarks: the address key and which copy of it ("…#2"); align pairs copies across trees
 	kids   []*node
 }
 
@@ -221,7 +222,7 @@ func layout(t store.Tree, role map[*store.Node]string) (*laid, error) {
 			}
 			k := merge.Key(c.URL)
 			seen[k]++
-			x.key = fmt.Sprintf("%s#%d", k, seen[k])
+			x.addr, x.key = k, fmt.Sprintf("%s#%d", k, seen[k])
 			l.marks[x.key] = x
 			l.order = append(l.order, x)
 		}
@@ -277,6 +278,10 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 	if err != nil {
 		return store.Tree{}, Report{}, fmt.Errorf("theirs: %w", err)
 	}
+	// Copies of one address are told apart by where they are, not by how many came before: the cleanup removing the
+	// first of two copies must not make the second stand for the first.
+	align(b, o)
+	align(b, th)
 	rep := Report{Mode: mode, Fingerprint: Fingerprint(theirs)}
 	// The roots the write edits: bar and other, and Firefox's menu when the profile has one.
 	edited := []string{Bar, Other}
@@ -287,15 +292,32 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 	// The target starts as ours, laid out by role, with Mobile bookmarks taken from theirs.
 	t := map[string]*store.Node{}
 	targetRoles := map[*store.Node]string{}
+	copies := map[*store.Node]*store.Node{}
 	for _, r := range append(slices.Clone(roles), Menu) {
 		src := o.roots[r].n
 		if r == Mobile {
 			src = th.roots[Mobile].n
 		}
-		t[r] = copyNode(src, &rep, r != Mobile)
+		t[r] = copyNode(src, &rep, r != Mobile, copies)
 		targetRoles[t[r]] = r
 	}
 	tl, _ := layout(store.Tree{Root: &store.Node{Kind: store.KindFolder, Children: []*store.Node{t[Bar], t[Other], t[Mobile], t[Menu]}}}, targetRoles)
+	// The target's bookmarks keep the keys of what they were copied from.
+	keyOf := map[*store.Node]string{}
+	for _, l := range []*laid{o, th} {
+		for _, x := range l.order {
+			if c := copies[x.n]; c != nil {
+				keyOf[c] = x.key
+			}
+		}
+	}
+	tl.marks = map[string]*node{}
+	for _, x := range tl.order {
+		if k, ok := keyOf[x.n]; ok {
+			x.key = k
+		}
+		tl.marks[x.key] = x
+	}
 
 	// What the profile did after the export.
 	for _, k := range keysOf(b.order) {
@@ -329,7 +351,7 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 			} else if oursMoved {
 				rep.Conflicts = append(rep.Conflicts, item(x))
 			} else {
-				move(x, ensure(tl, tx.parent.path, th))
+				move(x, ensure(tl, tx.parent.path, th, b))
 			}
 		}
 		if clean(tx.n.Title) != clean(bx.n.Title) {
@@ -349,7 +371,7 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 			rep.DropNew++
 			continue
 		}
-		f := ensure(tl, tx.parent.path, th)
+		f := ensure(tl, tx.parent.path, th, b)
 		c := &store.Node{ID: tx.n.ID, Kind: store.KindBookmark, Title: tx.n.Title, URL: tx.n.URL, Added: tx.n.Added}
 		x := &node{n: c, parent: f, key: tx.key}
 		f.n.Children = append(f.n.Children, c)
@@ -423,7 +445,7 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 	for _, y := range theirs.Root.Children {
 		switch r := theirRoles[y]; r {
 		case fixed:
-			top = append(top, copyNode(y, &Report{}, false))
+			top = append(top, copyNode(y, &Report{}, false, nil))
 		case "":
 		default:
 			top, placed[r] = append(top, t[r]), true
@@ -453,9 +475,13 @@ func browserURL(raw string) string {
 	return u.String()
 }
 
-// copyNode copies a subtree, counting what a browser cannot hold. Ids are kept for now; Plan replaces them.
-func copyNode(n *store.Node, rep *Report, count bool) *store.Node {
+// copyNode copies a subtree, counting what a browser cannot hold, and records each copy in copies (when not nil).
+// Ids are kept for now; Plan replaces them.
+func copyNode(n *store.Node, rep *Report, count bool, copies map[*store.Node]*store.Node) *store.Node {
 	c := &store.Node{ID: n.ID, Kind: n.Kind, Title: n.Title, URL: browserURL(n.URL), Added: n.Added}
+	if copies != nil {
+		copies[n] = c
+	}
 	if c.Kind == "" {
 		c.Kind = store.KindFolder
 	}
@@ -463,7 +489,7 @@ func copyNode(n *store.Node, rep *Report, count bool) *store.Node {
 		rep.NotWritten++
 	}
 	for _, k := range n.Children {
-		c.Children = append(c.Children, copyNode(k, rep, count))
+		c.Children = append(c.Children, copyNode(k, rep, count, copies))
 	}
 	return c
 }
@@ -492,13 +518,30 @@ func move(x *node, to *node) {
 	to.kids = append(to.kids, x)
 }
 
-// ensure returns the target's folder at path, making the missing folders (named as in theirs) along the way.
-func ensure(tl *laid, path string, th *laid) *node {
+// ensure returns the target's folder at path, making the missing folders (named as in theirs) along the way. A folder
+// of the export that the cleanup merged into another is not made again: what goes in it goes where its bookmarks went.
+func ensure(tl *laid, path string, th, b *laid) *node {
 	if f := tl.folders[path]; f != nil {
 		return f
 	}
+	if bf := b.folders[path]; bf != nil {
+		votes := map[*node]int{}
+		var best *node
+		for _, k := range bf.kids {
+			if x := tl.marks[k.key]; k.n.Kind == store.KindBookmark && x != nil {
+				votes[x.parent]++
+				if best == nil || votes[x.parent] > votes[best] {
+					best = x.parent
+				}
+			}
+		}
+		if best != nil {
+			tl.folders[path] = best
+			return best
+		}
+	}
 	i := strings.LastIndex(path, "/")
-	parent := ensure(tl, path[:i], th)
+	parent := ensure(tl, path[:i], th, b)
 	title := unsegment(path[i+1:])
 	if y := th.folders[path]; y != nil {
 		title = y.n.Title
@@ -509,6 +552,59 @@ func ensure(tl *laid, path string, th *laid) *node {
 	parent.kids = append(parent.kids, x)
 	tl.folders[path] = x
 	return x
+}
+
+// align gives other's bookmarks the keys of their counterparts in ref. Copies of one address pair up by id, then by
+// folder and title, then by folder, then by title, and only then in order; a copy with no counterpart gets a key of
+// its own ("…#+1"), so it reads as added.
+func align(ref, other *laid) {
+	byAddr := func(l *laid) (map[string][]*node, []string) {
+		out, addrs := map[string][]*node{}, []string{}
+		for _, x := range l.order {
+			if out[x.addr] == nil {
+				addrs = append(addrs, x.addr)
+			}
+			out[x.addr] = append(out[x.addr], x)
+		}
+		return out, addrs
+	}
+	refs, _ := byAddr(ref)
+	others, addrs := byAddr(other)
+	other.marks = map[string]*node{}
+	for _, addr := range addrs {
+		rs, os := refs[addr], others[addr]
+		match := map[*node]*node{}
+		taken := map[*node]bool{}
+		for _, same := range []func(x, y *node) bool{
+			func(x, y *node) bool { return x.n.ID != "" && x.n.ID == y.n.ID },
+			func(x, y *node) bool { return place(x) == place(y) && clean(x.n.Title) == clean(y.n.Title) },
+			func(x, y *node) bool { return place(x) == place(y) },
+			func(x, y *node) bool { return clean(x.n.Title) == clean(y.n.Title) },
+			func(x, y *node) bool { return true },
+		} {
+			for _, x := range os {
+				if match[x] != nil {
+					continue
+				}
+				for _, y := range rs {
+					if !taken[y] && same(x, y) {
+						match[x], taken[y] = y, true
+						break
+					}
+				}
+			}
+		}
+		extra := 0
+		for _, x := range os {
+			if y := match[x]; y != nil {
+				x.key = y.key
+			} else {
+				extra++
+				x.key = fmt.Sprintf("%s#+%d", addr, extra)
+			}
+			other.marks[x.key] = x
+		}
+	}
 }
 
 // place is the folder a bookmark sits in, by name (a root by its role): a bookmark whose folder moved has not moved.
