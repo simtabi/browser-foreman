@@ -67,7 +67,7 @@ export function plan(browserRoots: ExtBookmark[], ws: WsNode, made: Map<string, 
       const m = model.get(id)!;
       if (!topIds.has(id)) {
         const upd: Step = { op: "update", id };
-        if (m.title !== n.title) upd.title = n.title;
+        if (m.title !== n.title && readTitle(m.title) !== n.title) upd.title = n.title;
         if (n.kind === "bookmark" && (m.url ?? "") !== (n.url ?? "")) upd.url = n.url ?? "";
         if (upd.title !== undefined || upd.url !== undefined) { steps.push(upd); out.updated++; m.title = n.title; if (upd.url !== undefined) m.url = upd.url; }
         const p = model.get(m.parent)!;
@@ -101,6 +101,19 @@ export function plan(browserRoots: ExtBookmark[], ws: WsNode, made: Map<string, 
     }
   };
   removeFrom(root.id);
+  return out;
+}
+
+/** A browser's title as the server reads it in (importer.clean): spaces collapsed, at most 1000 bytes, cut between
+ *  characters. A workspace title equal to it is the browser's own title, not a rename. */
+export function readTitle(s: string): string {
+  let out = s.split(/\s+/).filter(Boolean).join(" ");
+  const bytes = new TextEncoder().encode(out);
+  if (bytes.length > 1000) {
+    let end = 1000;
+    while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--; // back to the start of the character the cut falls in
+    out = new TextDecoder().decode(bytes.subarray(0, end));
+  }
   return out;
 }
 

@@ -131,6 +131,15 @@ const ffPlan = A.plan(firefox(), { id: "root", kind: "folder", title: "", childr
   { id: "ext-menu________", kind: "folder", title: "Bookmarks Menu", children: [{ id: "ext-m1", kind: "bookmark", title: "M", url: "https://m.example/" }] },
   { id: "loose", kind: "folder", title: "Loose", children: [] }] });
 eq(ffPlan.steps.filter(s => s.op === "create").map(s => s.parent), ["unfiled_____"], "a new top folder goes in Firefox's Other Bookmarks");
+// A title read in with its spaces collapsed, or cut to 1000 bytes, is the browser's own title: writing back leaves it.
+{
+  const long = "a".repeat(999) + "éé";
+  const tree = () => [{ id: "0", title: "", children: [{ id: "1", title: "Bookmarks bar", children: [
+    { id: "5", title: "Two  spaces ", url: "https://s.example/" }, { id: "6", title: long, url: "https://l.example/" }] }, { id: "2", title: "Other bookmarks", children: [] }] }];
+  const same = A.plan(tree(), { id: "root", kind: "folder", title: "", children: [{ id: "ext-1", kind: "folder", title: "Bookmarks bar", children: [
+    { id: "ext-5", kind: "bookmark", title: "Two spaces", url: "https://s.example/" }, { id: "ext-6", kind: "bookmark", title: "a".repeat(999), url: "https://l.example/" }] }, { id: "ext-2", kind: "folder", title: "Other bookmarks", children: [] }] });
+  eq(same.steps, [], "titles only cleaned on reading are not rewritten");
+}
 // The icon: a real PNG of the asked size, mostly the mark's blue with white in the middle.
 const { iconPNG } = await import(join(here, "..", "extension-icon.mjs"));
 for (const size of [16, 128]) {

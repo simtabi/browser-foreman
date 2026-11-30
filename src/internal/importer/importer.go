@@ -18,6 +18,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/net/html"
 
@@ -283,6 +284,9 @@ func clean(s string) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > 1000 {
 		s = s[:1000]
+		for !utf8.ValidString(s) { // cut between characters, never through one
+			s = s[:len(s)-1]
+		}
 	}
 	return s
 }
