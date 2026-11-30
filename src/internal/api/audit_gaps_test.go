@@ -1,6 +1,7 @@
 package api
 
 import (
+	"crypto/rand"
 	"encoding/json"
 	"net/http/httptest"
 	"os"
@@ -77,7 +78,7 @@ func TestExportLeavesTheTrashOut(t *testing.T) {
 // A token with characters outside ASCII is refused, never a crash; a body with a negative length is refused too.
 func TestOddTokensAndLengthsAreRefused(t *testing.T) {
 	h := seeded(t).Handler()
-	if w := send(h, "GET", "/api/v1/workspaces", "", "Authorization", "Bearer tést "); w.Code != 401 && w.Code != 403 {
+	if w := send(h, "GET", "/api/v1/workspaces", "", "Authorization", "Bearer "+rand.Text()+"\u00e9\u2028"); w.Code != 401 && w.Code != 403 {
 		t.Errorf("a non-ASCII token: %d", w.Code)
 	}
 	r := httptest.NewRequest("POST", "/api/v1/workspaces/main/trash", strings.NewReader(`{"ids":["go"]}`))
