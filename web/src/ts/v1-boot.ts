@@ -5,6 +5,7 @@
 import { type Media, toPage, fromPage, linkFields, type V1Tree, type V1Link, type PageState } from "./v1";
 import { legacy } from "./v1-compat";
 import { watchRequests } from "./busy";
+import { markDone, markSending, waitPast } from "./save-mark";
 
 export interface WorkspaceInfo { id: string; name: string; head: number; notes?: string; locked?: boolean; archived?: boolean; color?: string; icon?: string }
 interface Boot {
@@ -34,6 +35,16 @@ if (boot) {
     if (boot.auth.csrf) h["X-CSRF-Token"] = boot.auth.csrf;
     return h;
   };
+  // The last page closed with a save still on its way, and this one was rendered before it landed: once the
+  // workspace's head moves past it (within 3 seconds), load again to show the saved tree.
+  const sentAt = waitPast(sessionStorage, boot.workspace.id, boot.workspace.head);
+  if (sentAt !== null) void (async () => {
+    for (let i = 0; i < 15; i++) {
+      await new Promise(r => setTimeout(r, 200));
+      const j = await fetch(base, { headers: headers() }).then(r => r.json()).catch(() => null) as { workspace?: { head: number } } | null;
+      if (j?.workspace && j.workspace.head > sentAt) return location.reload();
+    }
+  })();
   // This is the workspace in use now: background tab snapshots are saved into its pool (its own, or the shared one).
   // A viewer may not change that, and the page works the same either way.
   void fetch(`${base}/open`, { method: "POST", headers: headers() }).catch(() => undefined);
@@ -81,7 +92,9 @@ if (boot) {
     dirty = false;
     const body = JSON.stringify(fromPage(state, urls, page, newId));
     if (body === lastSent) return; // nothing changed since the last save (hiding the tab re-saved the whole tree)
+    markSending(sessionStorage, boot.workspace.id, head); // cleared below once answered; left behind if the page closes first
     const r = await fetch(`${base}/tree`, { method: "PUT", headers: { ...headers(), "If-Match": `"${head}"` }, body, keepalive: body.length < 60_000 });
+    markDone(sessionStorage, boot.workspace.id);
     if (r.status === 412) return banner("Changed somewhere else", "Another window, the extension or the API changed these bookmarks after this page loaded, so your last edit was not saved yet.", "warning",
       [{ label: "Reload", run: () => location.reload(), primary: true }, { label: "Keep my change", run: () => void keepMine() }]);
     const j = await r.json().catch(() => ({})) as { error?: string; entry?: { seq: number; summary: string } | null };
