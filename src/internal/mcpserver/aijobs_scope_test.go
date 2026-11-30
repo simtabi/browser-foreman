@@ -39,3 +39,25 @@ func TestAFolderScopedClientTakesOnlyJobsItMayAnswer(t *testing.T) {
 		}
 	}
 }
+
+// The job it may answer is found however many newer jobs were made after it (the job list shows the newest 100).
+func TestAFolderScopedClientFindsAnOldJob(t *testing.T) {
+	o := Options{Version: "test", Clients: map[string]Scope{"claude-code": {Writes: true, Folders: []string{"Bookmarks Bar/Dev"}}}}
+	cs, a := serve(t, o, true, "claude-code")
+	ctx := context.Background()
+	if err := a.do(ctx, "POST", "ai/jobs", map[string]any{"kind": "tag", "workspace": "main", "folder": "Bookmarks Bar/Dev", "apply": true}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for range 100 {
+		if err := a.do(ctx, "POST", "ai/jobs", map[string]any{"kind": "tag", "workspace": "main", "folder": "Bookmarks Bar", "apply": true}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, ok := call(t, cs, "next_ai_jobs", map[string]any{})
+	if !ok {
+		t.Fatal(out)
+	}
+	if jobs := out["untrusted_data"].(map[string]any)["jobs"].([]any); len(jobs) != 1 || jobs[0].(map[string]any)["folder"] != "Bookmarks Bar/Dev" {
+		t.Fatalf("took %d jobs; want the one inside Dev", len(jobs))
+	}
+}

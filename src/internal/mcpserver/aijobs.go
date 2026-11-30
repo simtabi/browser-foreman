@@ -45,12 +45,12 @@ func (t *tools) claim(ctx context.Context, req *mcp.CallToolRequest, max int, ou
 	body := map[string]any{"max": max, "by": clientName(req)}
 	if sc, _ := t.scopeFor(req); len(sc.Folders) > 0 {
 		var list struct{ Jobs []ai.Job }
-		if err := t.api.get(ctx, "ai/jobs", &list); err != nil {
+		if err := t.api.get(ctx, "ai/jobs?waiting=1", &list); err != nil { // every job that can be taken, not the newest 100
 			return err
 		}
 		ids := []string{}
 		for _, j := range list.Jobs {
-			if (j.State == ai.Pending || j.State == ai.Working) && t.allowJob(req, j) == nil {
+			if t.allowJob(req, j) == nil {
 				ids = append(ids, j.ID)
 			}
 		}

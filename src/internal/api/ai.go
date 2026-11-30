@@ -456,10 +456,22 @@ func summaries(jobs []*ai.Job) []jobSummary {
 	return out
 }
 
-func (s *Server) listAIJobs(w http.ResponseWriter, _ *http.Request) {
+// listAIJobs lists the 100 newest jobs; with ?waiting=1, every job that can be taken now (pending, or working with
+// its lease run out), however old, oldest first, as next takes them.
+func (s *Server) listAIJobs(w http.ResponseWriter, r *http.Request) {
 	s.aiLock()
 	defer s.ai.mu.Unlock()
 	var jobs []*ai.Job
+	if r.URL.Query().Get("waiting") == "1" {
+		now := s.Now()
+		for _, id := range s.ai.order {
+			if j := s.ai.jobs[id]; j.State == ai.Pending || (j.State == ai.Working && now.After(j.Lease)) {
+				jobs = append(jobs, j)
+			}
+		}
+		writeJSON(w, 200, map[string]any{"jobs": summaries(jobs)})
+		return
+	}
 	for i := len(s.ai.order) - 1; i >= 0 && len(jobs) < 100; i-- {
 		jobs = append(jobs, s.ai.jobs[s.ai.order[i]])
 	}
