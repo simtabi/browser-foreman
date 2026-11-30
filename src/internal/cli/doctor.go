@@ -1,11 +1,15 @@
 package cli
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"github.com/simtabi/browser-foreman/src/internal/store"
 	"io"
 	"net/http"
 	"os"
 	"path/filepath"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -65,9 +69,42 @@ func doctorCmd() *cobra.Command {
 	}
 }
 
+// doctorStorage checks the store can be used, and makes nothing: a folder that is not there yet is made by the
+// server at its first start, so only its nearest existing parent needs to be writable; a Postgres store is checked by
+// connecting.
 func doctorStorage(k *checkup, c config.Config) {
-	if err := os.MkdirAll(c.Storage.Path, 0o700); err != nil {
-		k.fail("storage: %s cannot be made: %v", c.Storage.Path, err)
+	if c.Storage.Driver == "postgres" {
+		if c.Storage.DSN == "" {
+			k.fail("storage: the postgres driver needs BROFO_STORAGE_DSN, its connection string")
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := store.PingPostgres(ctx, c.Storage.DSN); err != nil {
+			k.fail("storage: the postgres database does not answer: %v", err)
+			return
+		}
+		k.ok("storage: the postgres database answers (postgres driver)")
+		return
+	}
+	dir := c.Storage.Path
+	if _, err := os.Stat(dir); errors.Is(err, os.ErrNotExist) {
+		parent := filepath.Dir(filepath.Clean(dir))
+		for {
+			if _, err := os.Stat(parent); err == nil || parent == filepath.Dir(parent) {
+				break
+			}
+			parent = filepath.Dir(parent)
+		}
+		f, err := os.CreateTemp(parent, ".doctor-")
+		if err != nil {
+			k.fail("storage: %s is not there and %s is not writable, so it cannot be made: %v", dir, parent, err)
+			return
+		}
+		name := f.Name()
+		f.Close()
+		_ = os.Remove(name)
+		k.ok("storage: %s is not there yet; it is made at the first start (%s driver)", filepath.Clean(dir), c.Storage.Driver)
 		return
 	}
 	f, err := os.CreateTemp(c.Storage.Path, ".doctor-")

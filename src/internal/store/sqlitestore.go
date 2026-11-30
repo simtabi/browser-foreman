@@ -66,6 +66,16 @@ func OpenPostgres(dsn string) (*SQLiteStore, error) {
 	return openSQL(sqlDB{DB: conn, pg: true})
 }
 
+// PingPostgres says whether the database dsn names answers, and changes nothing in it (doctor's check).
+func PingPostgres(ctx context.Context, dsn string) error {
+	conn, err := sql.Open("pgx", dsn)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	return conn.PingContext(ctx)
+}
+
 // openSQL makes the tables (and the columns added since the first release) and returns the store.
 func openSQL(db sqlDB) (*SQLiteStore, error) {
 	all := schema + accountsSchema + linksSchema + prefsSchema + sourcesSchema + tabNotesSchema
