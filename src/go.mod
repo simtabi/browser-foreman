@@ -3,7 +3,7 @@ module github.com/simtabi/browser-foreman/src
 go 1.26.0
 
 require (
-	github.com/anthropics/anthropic-sdk-go/v2 v2.12.0
+	github.com/anthropics/anthropic-sdk-go/v2 v2.15.0
 	github.com/jackc/pgx/v5 v5.13.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/simtabi/go-notifykit/src v0.1.1
