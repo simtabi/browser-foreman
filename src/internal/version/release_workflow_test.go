@@ -120,6 +120,16 @@ func TestReleaseRunsOnAVersionTagOrOnRequest(t *testing.T) {
 	if ciNode == nil {
 		t.Fatal("ci.yml sets no node-version for the web job")
 	}
+	// CI's go job runs make build, which builds the web interface first: it sets up the same Node.
+	nodes := regexp.MustCompile(`(?m)^\s+node-version:\s*'?"?([0-9][0-9.x]*)`).FindAllSubmatch(ci, -1)
+	if goJob := strings.SplitN(string(ci), "\n  web:", 2)[0]; !strings.Contains(goJob, "actions/setup-node@") {
+		t.Error("ci.yml's go job runs make build, which needs Node: it must set up Node")
+	}
+	for _, n := range nodes {
+		if string(n[1]) != string(ciNode[1]) {
+			t.Errorf("ci.yml sets node-version %s and %s; one Node for every job", n[1], ciNode[1])
+		}
+	}
 	relNode := regexp.MustCompile(`(?m)^      node-version:\s*'?"?([0-9][0-9.x]*)`).FindStringSubmatch(j)
 	if relNode == nil || relNode[1] != string(ciNode[1]) {
 		t.Errorf("the release job's node-version is %v; want %q, the Node ci.yml's web job uses", relNode, ciNode[1])

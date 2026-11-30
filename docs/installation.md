@@ -4,9 +4,9 @@ Browser Foreman is one binary: download it from a GitHub release, or build it fr
 
 ## Requirements
 
-- To build from source: Go 1.26 or newer, and `make`. A downloaded binary needs neither.
+- To build from source: Go 1.26 or newer, `make`, and Node.js 22.12 or newer, since `make build` builds the web
+  interface first (`make web`); `web/package.json` names the same floor. A downloaded binary needs none of them.
 - macOS for reading live tabs; every other feature runs on macOS, Linux, Windows and FreeBSD.
-- Node.js 22.12 or newer only to rebuild the web interface (`make web`); `web/package.json` names the same floor.
 
 ## Download
 
