@@ -22,6 +22,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Fixed
 
+- `make test` (and CI) gives the tests a throwaway home folder, and a guard test fails when they run with the real
+  one or look the account up through `os/user`.
 - A restore reads its file a piece at a time (one workspace, tree or tab snapshot at once) instead of holding the
   whole file in memory before reading any of it.
 - An edit whose save had not finished when the tab closed is kept in the browser and sent on the next load; if the

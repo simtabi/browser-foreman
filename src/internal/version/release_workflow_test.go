@@ -231,9 +231,18 @@ func TestTheTestsRunUnderTheRaceDetector(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target := regexp.MustCompile(`(?m)^test:.*\n\t(.+)$`).FindSubmatch(mk)
-	if target == nil || !strings.Contains(string(target[1]), "go -C src test -race") {
-		t.Fatalf("make test does not run go test -race: %q", target)
+	// The whole recipe (every tab-indented line under test:), its @# comment lines left out.
+	target := regexp.MustCompile(`(?m)^test:.*\n((?:\t.*\n?)+)`).FindSubmatch(mk)
+	var recipe []string
+	if target != nil {
+		for _, l := range strings.Split(string(target[1]), "\n") {
+			if l = strings.TrimSpace(l); l != "" && !strings.HasPrefix(l, "@#") {
+				recipe = append(recipe, l)
+			}
+		}
+	}
+	if !strings.Contains(strings.Join(recipe, "\n"), "go -C src test -race") {
+		t.Fatalf("make test does not run go test -race: %q", recipe)
 	}
 	if !regexp.MustCompile(`(?m)run: make .*\btest\b`).Match(ci) {
 		t.Fatal("CI does not run make test")

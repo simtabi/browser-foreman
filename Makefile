@@ -23,7 +23,14 @@ build: web  ## this machine: build/<os>/browser-foreman
 	mkdir -p build/$(HOST_OS)
 	CGO_ENABLED=0 go -C src build -trimpath -ldflags '$(LDFLAGS)' -o ../build/$(HOST_OS)/$(BINARY) ./cmd/$(BINARY)
 
-test:  ## unit tests, under the race detector (CI runs this too)
+test:  ## unit tests, under the race detector (CI runs this too), with a throwaway home folder
+	@# HOME and the XDG folders point at a new folder under $$TMPDIR (left for the system to clear), so no test can
+	@# read or write the real ones; Go's own caches stay where they are. BROFO_REAL_HOME lets internal/version's
+	@# guard check that the switch happened.
+	@home=$$(mktemp -d) && \
+	BROFO_REAL_HOME="$$HOME" HOME="$$home" XDG_CONFIG_HOME="$$home/.config" XDG_STATE_HOME="$$home/.local/state" \
+	XDG_DATA_HOME="$$home/.local/share" XDG_CACHE_HOME="$$home/.cache" \
+	GOCACHE="$$(go env GOCACHE)" GOMODCACHE="$$(go env GOMODCACHE)" GOPATH="$$(go env GOPATH)" GOENV="$$(go env GOENV)" \
 	go -C src test -race -count=1 ./...
 
 vet:  ## go vet, for this system and for every system in VET_OSES
