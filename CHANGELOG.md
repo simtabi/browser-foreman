@@ -5,6 +5,35 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Fixed
+
+- Writing back into Firefox through its extension lines its roots up by Firefox's own ids (menu, toolbar, unfiled,
+  mobile). It read them by Chromium's positions, which took the Bookmarks Menu for the bar and planned to remove the
+  menu's bookmarks and the Mobile root. A new top folder in Firefox goes to Other Bookmarks, not the toolbar.
+- Chrome's managed bookmarks, a root nobody can change, are left as Chrome has them; a write-back planned to remove
+  them.
+- A cleanup that merged two folders of one name stays merged when the browser added to the second one afterwards, and
+  the browser's own move of a kept duplicate survives the write: copies of one address pair up by where they are,
+  not by how many came before.
+- A damaged `places.sqlite` whose folder is its own parent reads at once; it expanded without end.
+- Purging a JSON workspace no longer fails on a stray file such as `.DS_Store` beside the workspaces.
+- The JSON store locks its folder for each write across processes, so `import`, `sort` or `mcp` with no server running
+  cannot lose a change the server makes at the same moment.
+- A title over 1000 bytes is cut between characters; writing back leaves a title the server only cleaned (spaces
+  collapsed, cut) as the browser has it, instead of rewriting it.
+- An MCP client scoped to folders takes only the AI jobs it may answer; it took others and held them for 15 minutes.
+  MCP folder paths and scopes read `%2F` and `%25` one way, so a folder titled with a `/` can be named.
+- `webhook test` waits as long as the server may wait for the receiver (`webhooks.timeout`, up to 2 minutes), and says
+  the server is slow rather than not running.
+- `doctor` checks the storage folder without making it, and checks a `postgres` store by connecting.
+- Writing a file through a symbolic link keeps the link, and the folder is synced after the rename.
+- A reload right after an edit shows the saved tree: the page reloads once when it was rendered before the save made
+  as it closed had landed.
+
+### Changed
+
+- `anthropic-sdk-go` v2.15.0. CI's go job sets up Node, which `make build` needs; the installation page says so.
+
 ## [0.3.0] - 2026-11-25
 
 A security, reliability and hygiene pass over the whole project (the server, the web page, the extension, the tests,
