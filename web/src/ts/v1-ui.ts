@@ -81,7 +81,12 @@ function install(W: V1): void {
           d.append(t); if (e.seq === head) d.append(el("span", "badge bg-primary-lt", "now")); return d;
         } },
         { label: "Kind", cls: "d-none d-md-table-cell", sort: by(e => e.op), cell: e => { const [label, cls] = OPS[e.op] ?? [e.op, "bg-secondary-lt"]; return el("span", `badge ${cls}`, label); } },
-        { label: "By", cls: "d-none d-lg-table-cell", sort: by(e => e.by ?? ""), cell: e => el("span", "text-secondary", e.by || "—") },
+        { label: "By", cls: "d-none d-lg-table-cell", sort: by(e => e.by ?? ""), cell: e => {
+          if (e.by) return el("span", "text-secondary", e.by);
+          const s = el("span", "text-secondary fst-italic", "not recorded");
+          s.title = "Made before 30 Nov 2026, when history entries began to say who made them";
+          return s;
+        } },
         { label: "When", cls: "d-none d-sm-table-cell", sort: by(e => Date.parse(e.at)), cell: e => el("span", "text-secondary", fmtDate(Date.parse(e.at) / 1000)) },
       ],
       primary: e => e.seq < head && !W.locked ? { label: "Go back here", icon: "ti-arrow-back-up", fn: async () => {

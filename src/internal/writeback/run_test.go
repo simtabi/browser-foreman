@@ -63,8 +63,8 @@ func stored(t *testing.T) store.Store {
 	if _, err := Save(ctx, s, "original", "Export", "import", "export", base(), now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Save(ctx, s, "main", "Cleanup", "import", "cleanup", ours(), now); err != nil {
-		t.Fatal(err)
+	if e, err := Save(ctx, s, "main", "Cleanup", "import", "cleanup", ours(), now); err != nil || e.By != "write-back" {
+		t.Fatalf("a saved state records write-back as its maker: %+v %v", e, err)
 	}
 	return s
 }

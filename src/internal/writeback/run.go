@@ -31,7 +31,8 @@ func load(ctx context.Context, s store.Store, id string) (store.Tree, error) {
 	return t, err
 }
 
-// Save commits t as the newest state of workspace id, made (named name) when missing: one history entry.
+// Save commits t as the newest state of workspace id, made (named name) when missing: one history entry, recorded
+// as made by "write-back".
 func Save(ctx context.Context, s store.Store, id, name, op, summary string, t store.Tree, now time.Time) (store.Entry, error) {
 	x, err := s.Workspace(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -40,7 +41,7 @@ func Save(ctx context.Context, s store.Store, id, name, op, summary string, t st
 	if err != nil {
 		return store.Entry{}, err
 	}
-	return s.Commit(ctx, x.ID, x.Head, store.Change{Op: op, Summary: summary, Tree: t}, now)
+	return s.Commit(ctx, x.ID, x.Head, store.Change{Op: op, Summary: summary, Tree: t, By: "write-back"}, now)
 }
 
 // planAgainst plans the job against theirs.

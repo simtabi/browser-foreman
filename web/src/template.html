@@ -1103,6 +1103,7 @@ html.booting body { overflow: hidden; }
         <div class="text-secondary small" x-show="current" x-text="current ? 'Checking… ' + current.checked.toLocaleString() + ' of ' + current.total.toLocaleString() + ' (' + pct(current) + '%)' : ''"></div>
         <div class="text-secondary small" x-show="!current && last" x-text="last ? 'Last run ' + when(last.finished || last.started) + ' · ' + last.newly_broken + ' newly broken · ' + last.fixed + ' working again' + (last.state === 'cancelled' ? ' (stopped)' : '') : ''"></div>
         <div class="text-secondary small" x-show="!current && !last">Not run yet. Every bookmarked link is visited again on a schedule, and what broke is listed here.</div>
+        <div class="text-secondary small" data-brofo="recheck-outside">After a run, failing github.com links are asked of GitHub's API (through your <code>gh</code> sign-in, when it is installed) and failing Stack Overflow and Stack Exchange question links of the public Stack Exchange API. Only those addresses are sent.</div>
       </div>
       <label class="tb-field">Every
         <select class="form-select form-select-sm w-auto" :value="status ? String(status.recheck_days) : '7'" @change="setDays($event.target.value)">
