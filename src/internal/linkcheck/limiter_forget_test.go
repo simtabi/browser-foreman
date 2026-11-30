@@ -48,3 +48,10 @@ func TestASiteBeingAcquiredIsNotForgotten(t *testing.T) {
 		t.Fatalf("held %d, slots taken %d", held.held, len(held.sem))
 	}
 }
+
+// state returns site's state under the limiter's lock. Only tests read a site's state directly.
+func (l *Limiter) state(site string) *siteState {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.stateLocked(site)
+}

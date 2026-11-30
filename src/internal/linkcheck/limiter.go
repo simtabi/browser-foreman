@@ -130,13 +130,7 @@ func (l *Limiter) unhold(s *siteState) {
 	l.mu.Unlock()
 }
 
-func (l *Limiter) state(site string) *siteState {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.stateLocked(site)
-}
-
-// stateLocked is state with l.mu held.
+// stateLocked returns site's state, making it if needed. l.mu is held.
 func (l *Limiter) stateLocked(site string) *siteState {
 	s := l.sites[site]
 	if s == nil {
