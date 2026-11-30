@@ -180,6 +180,10 @@ func ReadFile(path string) (store.Tree, error) {
 
 // PlanWorkspace plans the job against a workspace the browser's extension read (its ids are "ext-" and the
 // browser's own), for the extension to write.
+//
+// Deprecated: nothing calls it (measured 2026-11-30 with grep over src/ and docs/: its own definition only). The
+// CLI loads the stored read itself, since it also needs that tree, and calls PlanTree. It still works, unchanged;
+// the earliest release that may remove it is v0.4.0.
 func PlanWorkspace(ctx context.Context, s store.Store, j Job, theirsWS string) (store.Tree, Report, error) {
 	theirs, err := load(ctx, s, theirsWS)
 	if err != nil {
