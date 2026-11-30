@@ -233,6 +233,7 @@ func layout(t store.Tree, role map[*store.Node]string, loose string) (*laid, err
 		l.roots[r] = &node{n: &store.Node{Kind: store.KindFolder}, path: r}
 		l.folders[r] = l.roots[r]
 	}
+	groups := map[string][][]*store.Node{}
 	var rest []*store.Node
 	for _, top := range t.Root.Children {
 		r := role[top]
@@ -246,12 +247,62 @@ func layout(t store.Tree, role map[*store.Node]string, loose string) (*laid, err
 		if l.roots[r].n.ID == "" && l.roots[r].n.Title == "" {
 			l.roots[r].n = top
 		}
-		l.src[r] = append(l.src[r], top.Children...)
-		walk(l.roots[r], top.Children)
+		groups[r] = append(groups[r], top.Children)
 	}
-	l.src[loose] = append(l.src[loose], rest...)
-	walk(l.roots[loose], rest)
+	if len(rest) > 0 {
+		groups[loose] = append(groups[loose], rest)
+	}
+	for _, r := range append(slices.Clone(roles), Menu) {
+		l.src[r] = fold(groups[r])
+		walk(l.roots[r], l.src[r])
+	}
 	return l, nil
+}
+
+// fold joins the items of several folders that become one (two top folders of one role): a folder of one of them
+// whose name a folder of an earlier one has is folded into that folder, with the same rule a level down, so two
+// "Work" folders become one Work holding what both held. Two folders of one name inside the same folder stay two.
+// The trees read are never changed: a folded folder is a new node with the first one's id and title.
+func fold(groups [][]*store.Node) []*store.Node {
+	if len(groups) < 2 {
+		if len(groups) == 0 {
+			return nil
+		}
+		return groups[0]
+	}
+	var out []*store.Node
+	parts := map[int][][]*store.Node{} // out index → the item lists folded into that folder
+	for _, g := range groups {
+		earlier := map[string]int{}
+		for i, x := range out {
+			if x.Kind == store.KindFolder {
+				if _, ok := earlier[clean(x.Title)]; !ok {
+					earlier[clean(x.Title)] = i
+				}
+			}
+		}
+		used := map[string]bool{}
+		for _, c := range g {
+			if c.Kind == store.KindFolder {
+				name := clean(c.Title)
+				if i, ok := earlier[name]; ok && !used[name] {
+					used[name] = true
+					if parts[i] == nil {
+						parts[i] = [][]*store.Node{out[i].Children}
+					}
+					parts[i] = append(parts[i], c.Children)
+					continue
+				}
+			}
+			out = append(out, c)
+		}
+	}
+	for i, ps := range parts {
+		n := *out[i]
+		n.Children = fold(ps)
+		out[i] = &n
+	}
+	return out
 }
 
 // Plan builds the tree theirs should hold. base is the export the cleanup started from, ours the cleaned workspace,

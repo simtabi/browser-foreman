@@ -49,6 +49,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 - Mobile bookmarks is left as the browser has it in both write-back modes: `replace` no longer writes a bookmark in
   Mobile a second time elsewhere, a cleanup change that this overrides is listed as a conflict, and a folder the
   browser deleted or moved into Mobile is not made again.
+- Two top folders of one root in an export (one merged from two browsers) that each hold a folder of the same name,
+  such as *Work*, write back as one *Work* holding what both held, instead of two.
 - A reload right after an edit shows the saved tree: the page reloads once when it was rendered before the save made
   as it closed had landed.
 

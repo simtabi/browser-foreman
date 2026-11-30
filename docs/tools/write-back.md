@@ -14,7 +14,8 @@ The write is a three-way merge of three trees:
 Bookmarks match by address (ignoring `www.`, a trailing slash and tracking parameters). A bookmark whose address
 the cleanup changed, such as a link that redirected, matches by its title. Folders match by path, or by where most
 of their bookmarks are, which finds a folder the cleanup moved. The roots match by role, and anything loose at the
-top of the export belongs to *Other bookmarks*. The result keeps the profile's own ids, so the write moves and renames
+top of the export belongs to *Other bookmarks*. Two top folders of one role (an export merged from two browsers) are
+one root, and folders of the same name in them, such as two *Work* folders, are one folder. The result keeps the profile's own ids, so the write moves and renames
 bookmarks instead of deleting and recreating them. Titles that differ only in spacing keep the profile's spacing.
 
 | Mode | The cleanup | What the profile changed after the export |
