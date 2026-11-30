@@ -29,14 +29,83 @@ const (
 	Replace Mode = "replace"
 )
 
-// The three roots a Chromium profile always has, by role.
+// The three roots a Chromium profile always has, by role, and Firefox's fourth, its Bookmarks Menu.
 const (
 	Bar    = "bar"
 	Other  = "other"
 	Mobile = "mobile"
+	Menu   = "menu"
 )
 
 var roles = []string{Bar, Other, Mobile}
+
+// fixed marks a top folder of a profile that the write leaves exactly as the profile has it: a root with no role,
+// such as Chrome's managed bookmarks, which nobody can change.
+const fixed = "-"
+
+// firefoxRoots names Firefox's roots by the ids its extension gives them ("ext-" + the browser's id).
+var firefoxRoots = map[string]string{
+	"ext-menu________": Menu, "ext-toolbar_____": Bar, "ext-unfiled_____": Other, "ext-mobile______": Mobile,
+}
+
+// profileRoles names the role of each top folder of a profile's own tree: Firefox's roots by their ids, Chromium's
+// by position (bar, other, mobile). A top folder that is neither is left as it is (fixed).
+func profileRoles(t store.Tree) map[*store.Node]string {
+	out := map[*store.Node]string{}
+	if t.Root == nil {
+		return out
+	}
+	firefox := false
+	for _, top := range t.Root.Children {
+		if _, ok := firefoxRoots[top.ID]; ok {
+			firefox = true
+		}
+	}
+	for i, top := range t.Root.Children {
+		switch {
+		case top.Kind != store.KindFolder:
+			out[top] = ""
+		case firefox:
+			if r, ok := firefoxRoots[top.ID]; ok {
+				out[top] = r
+			} else {
+				out[top] = fixed
+			}
+		case i < len(roles):
+			out[top] = roles[i]
+		default:
+			out[top] = fixed
+		}
+	}
+	return out
+}
+
+// titleRoles names the role of each top folder of an export or a workspace by its title. Firefox's menu has a role
+// only when the profile has one (menu); a top folder that is one of the profile's fixed roots (by id) is left out.
+func titleRoles(t store.Tree, menu bool, fixedIDs map[string]bool) map[*store.Node]string {
+	out := map[*store.Node]string{}
+	if t.Root == nil {
+		return out
+	}
+	for _, top := range t.Root.Children {
+		switch {
+		case fixedIDs[top.ID]:
+			out[top] = fixed
+		case top.Kind != store.KindFolder:
+			out[top] = ""
+		default:
+			r := roleOf(top.Title)
+			if r == "" && menu {
+				r = firefoxRoots[top.ID]
+			}
+			if r == Menu && !menu {
+				r = "" // a profile with no menu: its bookmarks go to Other, in a folder of that name
+			}
+			out[top] = r
+		}
+	}
+	return out
+}
 
 // roleOf names the root a top folder of an imported tree stands for ("" when none: its items go to Other).
 func roleOf(title string) string {
@@ -47,6 +116,8 @@ func roleOf(title string) string {
 		return Other
 	case "mobile bookmarks":
 		return Mobile
+	case "bookmarks menu":
+		return Menu
 	}
 	return ""
 }
@@ -125,9 +196,9 @@ type laid struct {
 	order   []*node // bookmarks in document order
 }
 
-// layout reads t by role. With byPosition (a profile's own tree), the top folders are the roots in Chromium's order:
-// bar, other, mobile; otherwise they are recognised by title, and anything else at the top belongs to Other.
-func layout(t store.Tree, byPosition bool) (*laid, error) {
+// layout reads t by role, the role of each top folder given by role: a fixed one is left out, and anything else at
+// the top with no role belongs to Other.
+func layout(t store.Tree, role map[*store.Node]string) (*laid, error) {
 	if t.Root == nil {
 		return nil, errors.New("an empty tree")
 	}
@@ -155,25 +226,22 @@ func layout(t store.Tree, byPosition bool) (*laid, error) {
 			l.order = append(l.order, x)
 		}
 	}
-	for _, r := range roles {
+	for _, r := range append(slices.Clone(roles), Menu) {
 		l.roots[r] = &node{n: &store.Node{Kind: store.KindFolder}, path: r}
 		l.folders[r] = l.roots[r]
 	}
 	var loose []*store.Node
-	for i, top := range t.Root.Children {
-		role := ""
-		switch {
-		case byPosition && top.Kind == store.KindFolder && i < len(roles):
-			role = roles[i]
-		case !byPosition && top.Kind == store.KindFolder:
-			role = roleOf(top.Title)
+	for _, top := range t.Root.Children {
+		r := role[top]
+		if r == fixed {
+			continue
 		}
-		if role == "" {
+		if r == "" {
 			loose = append(loose, top)
 			continue
 		}
-		l.roots[role].n = top
-		walk(l.roots[role], top.Children)
+		l.roots[r].n = top
+		walk(l.roots[r], top.Children)
 	}
 	walk(l.roots[Other], loose)
 	return l, nil
@@ -186,30 +254,48 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 	if mode != Merge && mode != Replace {
 		return store.Tree{}, Report{}, fmt.Errorf("mode is merge or replace, not %q", mode)
 	}
-	b, err := layout(base, false)
+	if theirs.Root == nil {
+		return store.Tree{}, Report{}, errors.New("theirs: an empty tree")
+	}
+	theirRoles := profileRoles(theirs)
+	menu, fixedIDs := false, map[string]bool{}
+	for top, r := range theirRoles {
+		menu = menu || r == Menu
+		if r == fixed {
+			fixedIDs[top.ID] = true
+		}
+	}
+	b, err := layout(base, titleRoles(base, menu, fixedIDs))
 	if err != nil {
 		return store.Tree{}, Report{}, fmt.Errorf("base: %w", err)
 	}
-	o, err := layout(ours, false)
+	o, err := layout(ours, titleRoles(ours, menu, fixedIDs))
 	if err != nil {
 		return store.Tree{}, Report{}, fmt.Errorf("ours: %w", err)
 	}
-	th, err := layout(theirs, true)
+	th, err := layout(theirs, theirRoles)
 	if err != nil {
 		return store.Tree{}, Report{}, fmt.Errorf("theirs: %w", err)
 	}
 	rep := Report{Mode: mode, Fingerprint: Fingerprint(theirs)}
+	// The roots the write edits: bar and other, and Firefox's menu when the profile has one.
+	edited := []string{Bar, Other}
+	if menu {
+		edited = append(edited, Menu)
+	}
 
 	// The target starts as ours, laid out by role, with Mobile bookmarks taken from theirs.
 	t := map[string]*store.Node{}
-	for _, r := range roles {
+	targetRoles := map[*store.Node]string{}
+	for _, r := range append(slices.Clone(roles), Menu) {
 		src := o.roots[r].n
 		if r == Mobile {
 			src = th.roots[Mobile].n
 		}
 		t[r] = copyNode(src, &rep, r != Mobile)
+		targetRoles[t[r]] = r
 	}
-	tl, _ := layout(store.Tree{Root: &store.Node{Kind: store.KindFolder, Children: []*store.Node{t[Bar], t[Other], t[Mobile]}}}, true)
+	tl, _ := layout(store.Tree{Root: &store.Node{Kind: store.KindFolder, Children: []*store.Node{t[Bar], t[Other], t[Mobile], t[Menu]}}}, targetRoles)
 
 	// What the profile did after the export.
 	for _, k := range keysOf(b.order) {
@@ -273,7 +359,7 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 
 	// Ids: theirs' for every match (roots by role, folders by path, bookmarks by key); anything else is new.
 	used := map[string]bool{}
-	for _, r := range roles {
+	for _, r := range append(slices.Clone(roles), Menu) {
 		t[r].ID, t[r].Title = th.roots[r].n.ID, th.roots[r].n.Title
 		used[t[r].ID] = true
 	}
@@ -300,8 +386,9 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 			assign(c)
 		}
 	}
-	assign(tl.roots[Bar])
-	assign(tl.roots[Other])
+	for _, r := range edited {
+		assign(tl.roots[r])
+	}
 	// A bookmark whose address the cleanup changed (a link that moved) takes the one bookmark of theirs left over
 	// with its title, so the write changes its address rather than removing it and adding a copy.
 	left := map[string][]*node{}
@@ -326,12 +413,26 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 			fill(c)
 		}
 	}
-	fill(tl.roots[Bar])
-	fill(tl.roots[Other])
+	for _, r := range edited {
+		fill(tl.roots[r])
+	}
 
-	top := []*store.Node{t[Bar], t[Other]}
-	if th.roots[Mobile].n.ID != "" || len(t[Mobile].Children) > 0 {
-		top = append(top, t[Mobile])
+	// The target's roots in the profile's own order: each role's root, and a fixed one as the profile has it.
+	var top []*store.Node
+	placed := map[string]bool{}
+	for _, y := range theirs.Root.Children {
+		switch r := theirRoles[y]; r {
+		case fixed:
+			top = append(top, copyNode(y, &Report{}, false))
+		case "":
+		default:
+			top, placed[r] = append(top, t[r]), true
+		}
+	}
+	for _, r := range roles {
+		if !placed[r] && (r != Mobile || len(t[Mobile].Children) > 0) {
+			top = append(top, t[r])
+		}
 	}
 	target := store.Tree{Root: &store.Node{ID: theirs.Root.ID, Kind: store.KindFolder, Title: theirs.Root.Title, Children: top}}
 	diff(&rep, theirs, target)
@@ -463,14 +564,15 @@ func matchFolders(tl, th *laid, used map[string]bool) map[*node]*node {
 			walk(c)
 		}
 	}
-	walk(tl.roots[Bar])
-	walk(tl.roots[Other])
+	for _, r := range []string{Bar, Other, Menu} {
+		walk(tl.roots[r])
+	}
 	return out
 }
 
 func display(path string) string {
 	r, rest, _ := strings.Cut(path, "/")
-	name := map[string]string{Bar: "Bookmarks Bar", Other: "Other bookmarks", Mobile: "Mobile bookmarks"}[r]
+	name := map[string]string{Bar: "Bookmarks Bar", Other: "Other bookmarks", Mobile: "Mobile bookmarks", Menu: "Bookmarks Menu"}[r]
 	if rest == "" {
 		return name
 	}

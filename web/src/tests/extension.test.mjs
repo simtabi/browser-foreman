@@ -121,6 +121,16 @@ assert.throws(() => A.plan(browser(), { id: "root", kind: "folder", title: "", c
 // The browser's own top folders are never moved or removed, even when the workspace leaves one out.
 const keepTops = A.plan(browser(), { id: "root", kind: "folder", title: "", children: [{ id: "ext-1", kind: "folder", title: "Bookmarks bar", children: [] }] });
 ok(!keepTops.steps.some(s => s.id === "1" || s.id === "2"), "roots are left alone");
+// Firefox's roots are menu, toolbar, unfiled, mobile: a new top folder goes in Other Bookmarks (unfiled), not the toolbar.
+const firefox = () => [{ id: "root________", title: "", children: [
+  { id: "menu________", title: "Bookmarks Menu", children: [{ id: "m1", title: "M", url: "https://m.example/" }] },
+  { id: "toolbar_____", title: "Bookmarks Toolbar", children: [] },
+  { id: "unfiled_____", title: "Other Bookmarks", children: [] },
+  { id: "mobile______", title: "Mobile Bookmarks", children: [] }] }];
+const ffPlan = A.plan(firefox(), { id: "root", kind: "folder", title: "", children: [
+  { id: "ext-menu________", kind: "folder", title: "Bookmarks Menu", children: [{ id: "ext-m1", kind: "bookmark", title: "M", url: "https://m.example/" }] },
+  { id: "loose", kind: "folder", title: "Loose", children: [] }] });
+eq(ffPlan.steps.filter(s => s.op === "create").map(s => s.parent), ["unfiled_____"], "a new top folder goes in Firefox's Other Bookmarks");
 // The icon: a real PNG of the asked size, mostly the mark's blue with white in the middle.
 const { iconPNG } = await import(join(here, "..", "extension-icon.mjs"));
 for (const size of [16, 128]) {

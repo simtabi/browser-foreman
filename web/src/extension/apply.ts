@@ -45,7 +45,9 @@ export function plan(browserRoots: ExtBookmark[], ws: WsNode, made: Map<string, 
   const steps: Step[] = [];
   const out: Plan = { steps, created: 0, updated: 0, moved: 0, removedBookmarks: 0, removedFolders: 0 };
   const topIds = new Set(tops.map(t => t.id));
-  const fallbackTop = tops[1]?.id ?? tops[0]?.id ?? root.id; // Chrome cannot hold anything at its root: new top folders go in "Other bookmarks"
+  // Neither browser can hold anything at its root: new top folders go in "Other bookmarks", Firefox's "unfiled_____"
+  // (its roots are menu, toolbar, unfiled, mobile) or Chromium's second root.
+  const fallbackTop = tops.find(t => t.id === "unfiled_____")?.id ?? tops[1]?.id ?? tops[0]?.id ?? root.id;
   const keep = new Set<string>([root.id, ...topIds]);
   let refN = 0;
   const detach = (id: string) => { const m = model.get(id)!; const p = model.get(m.parent); if (p) p.children.splice(p.children.indexOf(id), 1); };
