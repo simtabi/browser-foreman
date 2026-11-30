@@ -1153,13 +1153,15 @@ function install(W: V1): void {
     const input = el("input"); input.type = "file"; input.accept = ".gz,.json,application/gzip,application/json";
     input.onchange = async () => {
       const f = input.files?.[0]; if (!f) return;
-      if (!(await askConfirm({ title: `Restore ${f.name}?`, ok: "Restore", danger: false,
-        body: "Its workspaces are added beside yours; nothing you have is replaced. A workspace whose name is taken comes back under a new one." }))) return;
+      const typed = await askText({ title: `Restore ${f.name}?`, label: "Type restore to go ahead", ok: "Restore",
+        hint: "Its workspaces are added beside yours; nothing you have is replaced, and a workspace whose name is taken comes back under a new one. Everything is backed up first." });
+      if (typed === null) return;
+      if (typed.trim().toLowerCase() !== "restore") { toast("Nothing was restored: type restore to go ahead.", "warning", "Not restored"); return; }
       try {
         const r = await fetch("api/v1/restore", { method: "POST", headers: W.headers(), body: f });
-        const j = await r.json().catch(() => ({})) as { error?: string; workspaces?: Record<string, string> };
+        const j = await r.json().catch(() => ({})) as { error?: string; workspaces?: Record<string, string>; backup?: string };
         if (!r.ok) throw new Error(j.error ?? `the server answered ${r.status}`);
-        toast(`${Object.keys(j.workspaces ?? {}).length} workspace(s) restored. Workspaces… lists them.`, "success", "Restored");
+        toast(`${Object.keys(j.workspaces ?? {}).length} workspace(s) restored. Workspaces… lists them.${j.backup ? ` What you had before is saved in ${j.backup}.` : ""}`, "success", "Restored");
         setTimeout(() => location.reload(), 1200);
       } catch (e) { fail(e); }
     };

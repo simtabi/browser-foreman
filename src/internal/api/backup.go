@@ -8,7 +8,10 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 
+	"github.com/simtabi/browser-foreman/src/internal/atomicfile"
 	"github.com/simtabi/browser-foreman/src/internal/store"
 )
 
@@ -23,13 +26,8 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-	if err := json.NewEncoder(zw).Encode(b); err != nil {
-		writeErr(w, 500, err.Error())
-		return
-	}
-	if err := zw.Close(); err != nil {
+	body, err := gzipBackup(b)
+	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -38,7 +36,43 @@ func (s *Server) backup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
 	w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'")
 	_, _ = s.Bus.Publish("backup.created", map[string]any{"workspaces": len(b.Workspaces), "trees": len(b.Trees), "links": len(b.Links)})
-	_, _ = w.Write(buf.Bytes())
+	_, _ = w.Write(body)
+}
+
+// gzipBackup is a backup as the download carries it: gzipped JSON.
+func gzipBackup(b store.Backup) ([]byte, error) {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	if err := json.NewEncoder(zw).Encode(b); err != nil {
+		return nil, err
+	}
+	if err := zw.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// backupFirst saves everything as it is now to <state>/backups/before-restore-<time>.json.gz before a restore, and
+// returns the file's path; "" when the server has no state folder (tests that set none). A restore that cannot be
+// backed up first does not run.
+func (s *Server) backupFirst(ctx context.Context) (string, error) {
+	if s.ConfigPaths.State == "" {
+		return "", nil
+	}
+	b, err := store.MakeBackup(ctx, s.Data, s.Now())
+	if err != nil {
+		return "", err
+	}
+	body, err := gzipBackup(b)
+	if err != nil {
+		return "", err
+	}
+	dir := filepath.Join(s.ConfigPaths.State, "backups")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, "before-restore-"+s.Now().UTC().Format("2006-01-02_150405")+".json.gz")
+	return path, atomicfile.Write(path, body, 0o600)
 }
 
 // ReadBackup reads a backup, gzipped or plain JSON.
@@ -66,13 +100,22 @@ func (s *Server) restore(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Not cut short when the browser disconnects: a restore runs to its end, or rolls itself back.
-	res, err := store.Restore(context.WithoutCancel(r.Context()), s.Data, b, s.Now())
+	ctx := context.WithoutCancel(r.Context())
+	saved, err := s.backupFirst(ctx)
+	if err != nil {
+		writeErr(w, 500, "could not back up first, so nothing was restored: "+err.Error())
+		return
+	}
+	res, err := store.Restore(ctx, s.Data, b, s.Now())
 	if err != nil {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	_, _ = s.Bus.Publish("backup.restored", map[string]any{"workspaces": res.Workspaces, "entries": res.Entries, "links": res.Links})
-	writeJSON(w, 200, res)
+	_, _ = s.Bus.Publish("backup.restored", map[string]any{"workspaces": res.Workspaces, "entries": res.Entries, "links": res.Links, "backup": saved})
+	writeJSON(w, 200, struct {
+		store.Restored
+		Backup string `json:"backup,omitempty"` // where everything was saved first
+	}{res, saved})
 }
 
 // settings shows the configuration in force, without secrets. It is read-only on purpose: a token that could change

@@ -3,6 +3,8 @@ package api
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -159,5 +161,35 @@ func TestPrivatePagesHiddenOnceTheSettingIsOff(t *testing.T) {
 	_ = store.SavePrefs(ctx, s.Data, p)
 	if got := read(); strings.Contains(got, "private.example") || !strings.Contains(got, "go.dev") || !strings.Contains(got, `"redacted":true`) {
 		t.Fatalf("hidden once it is off: %s", got)
+	}
+}
+
+// A restore saves everything as it was first, in the state folder, and says where.
+func TestRestoreBacksUpFirst(t *testing.T) {
+	s := seeded(t)
+	s.ConfigPaths.State = t.TempDir()
+	h := s.Handler()
+	backup := send(h, "GET", "/api/v1/backup", "")
+	if backup.Code != 200 {
+		t.Fatalf("backup: %d", backup.Code)
+	}
+	w := send(h, "POST", "/api/v1/restore", backup.Body.String())
+	var got struct {
+		Backup string `json:"backup"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); w.Code != 200 || err != nil {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+	if filepath.Dir(got.Backup) != filepath.Join(s.ConfigPaths.State, "backups") {
+		t.Fatalf("saved first at %q", got.Backup)
+	}
+	f, err := os.Open(got.Backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	b, err := ReadBackup(f)
+	if err != nil || len(b.Workspaces) != 1 {
+		t.Fatalf("the saved copy holds what was there before the restore (one workspace): %d %v", len(b.Workspaces), err)
 	}
 }

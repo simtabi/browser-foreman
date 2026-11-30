@@ -81,7 +81,7 @@ role each needs in `x-role`); a test fails if a route and the document ever disa
 | `PATCH` | `/api/v1/workspaces/{id}` | editor | body any of `{name, notes, locked, archived, color, icon}` (`color`: blue, azure, indigo, purple, pink, red, orange, yellow, lime, green, teal or cyan; `icon`: a Tabler icon name; `""` resets either); a locked workspace accepts only `{"locked": false}` and its colour and icon (`423` otherwise) |
 | `GET` | `/api/v1/webhooks/deliveries` | owner | the latest deliveries, newest first; `?subscription=`, `?limit=` (1–1000) |
 | `GET` | `/api/v1/backup` | owner | every workspace with its history, and the link results, as gzipped JSON; see [backup](backup.md) |
-| `POST` | `/api/v1/restore` | owner | the backup file as the body; adds, replaces nothing; `200 {"workspaces": {old: new}, "entries", "links"}` |
+| `POST` | `/api/v1/restore` | owner | the backup file as the body; adds, replaces nothing; saves everything first to `<state>/backups/before-restore-<time>.json.gz`; `200 {"workspaces": {old: new}, "entries", "links", "backup": path}` |
 | `GET` | `/api/v1/browsers`, `/api/v1/browsers/icon?name=` | viewer, none | installed browsers and the default; a browser's icon (public, so an `<img>` can load it; other sites cannot) |
 | `POST` | `/api/v1/open` | owner | open http(s) links in browsers; see [browsers and tabs](browsers-and-tabs.md) |
 | `GET`, `PUT` | `/api/v1/preferences` | viewer, owner | browsers, tab snapshots, re-checks, page snapshots (`snapshot_width`, `snapshot_height`, `snapshot_wait_seconds`, `snapshot_dir`; see [page snapshots](page-snapshots.md)) and workspace pools (`tabs_own`, `active_workspace`) |
