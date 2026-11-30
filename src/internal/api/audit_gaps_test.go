@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/simtabi/browser-foreman/src/internal/store"
 )
@@ -131,5 +132,32 @@ func TestWritebackSwitchedOffRefuses(t *testing.T) {
 	w := send(s.Handler(), "POST", "/api/v1/writeback/apply", `{"workspace":"main","base":"export","browser":"Google Chrome","mode":"merge"}`)
 	if w.Code != 403 || !strings.Contains(w.Body.String(), "switched off") {
 		t.Fatalf("a write-back with the switch off: %d %s", w.Code, w.Body)
+	}
+}
+
+// A snapshot saved while private pages were kept stops showing them once the owner turns that off.
+func TestPrivatePagesHiddenOnceTheSettingIsOff(t *testing.T) {
+	s := seeded(t)
+	ctx := t.Context()
+	doc := `{"at":"2026-11-30T10:00:00Z","browsers":[{"browser":"Google Chrome","running":true,"windows":[` +
+		`{"index":0,"mode":"normal","tabs":[{"title":"Go","url":"https://go.dev/"}]},` +
+		`{"index":1,"mode":"incognito","tabs":[{"title":"Secret","url":"https://private.example/"}]}]}]}`
+	if err := s.Data.SaveTabs(ctx, store.TabSnapshot{ID: "kept", At: time.Now(), Reason: "manual", Windows: json.RawMessage(doc)}); err != nil {
+		t.Fatal(err)
+	}
+	h := s.Handler()
+	read := func() string { return send(h, "GET", "/api/v1/tabs/snapshots/kept", "").Body.String() }
+	p, _ := store.LoadPrefs(ctx, s.Data)
+	p.IncludeIncognito = true
+	if err := store.SavePrefs(ctx, s.Data, p); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); !strings.Contains(got, "private.example") {
+		t.Fatalf("kept while the setting is on: %s", got)
+	}
+	p.IncludeIncognito = false
+	_ = store.SavePrefs(ctx, s.Data, p)
+	if got := read(); strings.Contains(got, "private.example") || !strings.Contains(got, "go.dev") || !strings.Contains(got, `"redacted":true`) {
+		t.Fatalf("hidden once it is off: %s", got)
 	}
 }

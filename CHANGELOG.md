@@ -20,6 +20,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 - An edit whose save had not finished when the tab closed is kept in the browser and sent on the next load; if the
   bookmarks changed meanwhile, the page asks before restoring it. The page shows Saving… and Saved.
+- A tab snapshot saved while private pages were kept stops showing them, to the page and the assistant, as soon as
+  `include_incognito` is turned off.
 - The merged-duplicates download answers 404 when nothing was merged, and a deleted workspace's history answers 410.
 
 - Writing back into Firefox through its extension lines its roots up by Firefox's own ids (menu, toolbar, unfiled,

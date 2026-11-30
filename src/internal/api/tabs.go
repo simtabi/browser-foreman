@@ -169,6 +169,11 @@ func (s *Server) getSnapshot(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	// A snapshot saved while private pages were kept shows them only while they still are: turning
+	// include_incognito off hides them from every reader at once, before the purge removes them.
+	if p, err := store.LoadPrefs(r.Context(), s.Data); err != nil || !p.IncludeIncognito {
+		st = tabs.Redact(st, false)
+	}
 	writeJSON(w, 200, map[string]any{"id": snap.ID, "at": snap.At, "reason": snap.Reason, "state": st})
 }
 
