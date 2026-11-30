@@ -32,6 +32,7 @@ import (
 	"github.com/simtabi/browser-foreman/src/internal/config"
 	"github.com/simtabi/browser-foreman/src/internal/events"
 	"github.com/simtabi/browser-foreman/src/internal/linkcheck"
+	"github.com/simtabi/browser-foreman/src/internal/mcpclients"
 	"github.com/simtabi/browser-foreman/src/internal/media"
 	"github.com/simtabi/browser-foreman/src/internal/store"
 	"github.com/simtabi/browser-foreman/src/internal/tabs"
@@ -62,8 +63,11 @@ type Server struct {
 	GitHub linkcheck.GitHubAPI
 	// StackExchangeAPI is where Stack Exchange questions are looked up ("": linkcheck.StackExchangeAPI).
 	StackExchangeAPI string
-	Browsers         *browsers.Service
-	Tabs             *tabs.Service
+	// MCPClients is where "MCP access" registers this program with Claude (mcpclients); nil: this program, in the real
+	// places. Tests point it at temporary files and a stand-in claude command.
+	MCPClients *mcpclients.Options
+	Browsers   *browsers.Service
+	Tabs       *tabs.Service
 	// Media keeps site icons and page snapshots; Snapper takes snapshots (nil: the installed Chrome, found when asked).
 	Media   media.Store
 	Snapper *media.Snapper
@@ -167,6 +171,8 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("GET /api/v1/backup", s.require(store.RoleOwner, s.backup))
 	m.HandleFunc("POST /api/v1/restore", s.require(store.RoleOwner, s.restore))
 	m.HandleFunc("GET /api/v1/settings", s.require(store.RoleOwner, s.settings))
+	m.HandleFunc("GET /api/v1/mcp/clients", s.require(store.RoleOwner, s.mcpClients))
+	m.HandleFunc("POST /api/v1/mcp/clients", s.require(store.RoleOwner, s.mcpClientsChange))
 	m.HandleFunc("GET /api/v1/settings/fields", s.require(store.RoleOwner, s.settingsFields))
 	m.HandleFunc("PUT /api/v1/settings", s.require(store.RoleOwner, s.saveSettings))
 	m.HandleFunc("GET /api/v1/browsers", s.require(store.RoleViewer, s.listBrowsers))

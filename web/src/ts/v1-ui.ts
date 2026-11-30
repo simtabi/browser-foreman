@@ -1067,6 +1067,71 @@ function install(W: V1): void {
     return root;
   }
 
+  // MCP access: where Claude can start Browser Foreman's MCP server (a project's .mcp.json, Claude Code for every
+  // folder, the Claude desktop app), and what the server lets it do. GET/POST api/v1/mcp/clients (mcpclients).
+  type Place = { target: string; registered: boolean; writes: boolean; current: boolean; where: string; error?: string };
+  type Access = { places: Place[]; program: string; enabled: boolean; writes: boolean };
+  const PLACE: Record<string, [string, string]> = {
+    folder: ["Claude Code in one project", "That folder's .mcp.json: sessions started there offer it, approved once."],
+    code: ["Claude Code, every folder", "Your Claude Code settings (claude mcp, user scope)."],
+    desktop: ["Claude desktop chats", "The desktop app's configuration. Restart the app after a change."],
+  };
+  async function mcpAccess(dir = localStorage.getItem("bf-mcp-dir") ?? ""): Promise<void> {
+    const { body, foot } = modal("wsMcp", "MCP access (Claude)", "lg", "ti-plug-connected");
+    body.append(el("div", "text-secondary", "Loading…"));
+    showModal("#wsMcp");
+    let a: Access;
+    try { a = await W.call<Access>("GET", "mcp/clients" + (dir ? "?dir=" + encodeURIComponent(dir) : "")); }
+    catch (e) { body.replaceChildren(el("div", "text-danger", e instanceof Error ? e.message : String(e))); return; }
+    const intro = el("p", "text-secondary", "Claude can search your bookmarks, read folders and their history, and read saved tabs through Browser Foreman's MCP server. It runs on this computer and sends nothing anywhere.");
+    const off = !a.enabled ? el("div", "alert alert-warning", "MCP is off in Settings (mcp.enabled): a registered Claude will find it refuses to start until it is turned on.") : null;
+    const writes = el("div", "small text-secondary mb-3", a.writes
+      ? "Changes are on (mcp.writes): Claude may move, rename and trash bookmarks; every change is in the History, where Undo takes it back."
+      : "Changes are off (mcp.writes): Claude can only read. Turn them on in Settings, or register one place with changes allowed below.");
+    const folder = el("input", "form-control form-control-sm") as HTMLInputElement;
+    folder.placeholder = "/full/path/to/a/project"; folder.value = dir;
+    const allow = el("input", "form-check-input") as HTMLInputElement; allow.type = "checkbox";
+    const list = el("div", "list-group list-group-flush mb-3");
+    for (const p of a.places) {
+      const [label, hint] = PLACE[p.target] ?? [p.target, ""];
+      const state = p.error ? p.error : !p.registered ? "not registered" : !p.current ? "registered for another copy of Browser Foreman" : p.writes ? "registered, changes always allowed" : "registered";
+      const row = el("div", "list-group-item d-flex align-items-center gap-3");
+      row.append(icon(p.registered && p.current ? "ti-circle-check text-green" : "ti-circle-dashed text-secondary"));
+      const txt = el("div", "flex-fill min-w-0");
+      txt.append(el("div", "", label), el("div", "small text-secondary text-truncate", `${state} · ${p.target === "folder" && !dir ? "choose the folder below" : p.where || hint}`));
+      row.append(txt);
+      const act = (action: "register" | "unregister") => async (): Promise<void> => {
+        if (p.target === "folder" && !folder.value.trim()) return toast("Type the project folder's full path first.", "warning");
+        if (!(await askConfirm({ title: `${action === "register" ? "Register with" : "Remove from"} ${label}?`, ok: action === "register" ? "Register" : "Remove", danger: action !== "register",
+          body: `This changes ${p.target === "code" ? "Claude Code's user settings, through the claude command" : (p.target === "folder" ? folder.value.trim() + "/.mcp.json" : p.where)}, touching only the "bookmarks" entry; a file is copied beside itself first.` + (action === "register" && allow.checked ? " Changes will be allowed whatever mcp.writes says." : "") }))) return void mcpAccess(folder.value.trim());
+        try {
+          const d = folder.value.trim();
+          if (d) localStorage.setItem("bf-mcp-dir", d);
+          const r = await W.call<{ result: string }>("POST", "mcp/clients", { target: p.target, action, writes: allow.checked, dir: d || undefined });
+          toast(`${label}: ${r.result}`, "success", "MCP access");
+        } catch (e) { fail(e); }
+        void mcpAccess(folder.value.trim());
+      };
+      const b = el("button", `btn btn-sm ${p.registered ? "btn-ghost-danger" : "btn-primary"}`, p.registered && p.current ? "Remove" : "Register");
+      b.type = "button"; b.onclick = act(p.registered && p.current ? "unregister" : "register");
+      row.append(b);
+      list.append(row);
+    }
+    const folderRow = el("div", "mb-3");
+    const fl = el("label", "form-label", "Project folder (for .mcp.json)");
+    const look = el("button", "btn btn-sm mt-2", "Check this folder"); look.type = "button"; look.onclick = () => void mcpAccess(folder.value.trim());
+    folderRow.append(fl, folder, look);
+    const allowRow = el("label", "form-check");
+    allowRow.append(allow, el("span", "form-check-label", "Register with changes allowed (BROFO_MCP_WRITES=1)"));
+    const cmd = el("div", "small text-secondary mt-3");
+    cmd.append("From a terminal: ", el("code", "", "browser-foreman mcp status"), " · ", el("code", "", "browser-foreman mcp register --target all"));
+    const parts: HTMLElement[] = [intro, writes, list, folderRow, allowRow, cmd];
+    if (off) parts.splice(1, 0, off);
+    body.replaceChildren(...parts);
+    const close = el("button", "btn", "Close"); close.type = "button"; close.onclick = () => hideModal("#wsMcp");
+    foot.replaceChildren(close);
+  }
+
   async function backup(): Promise<void> {
     try {
       const r = await fetch("api/v1/backup", { headers: W.headers() });
@@ -1189,7 +1254,7 @@ function install(W: V1): void {
 
   W.ui = {
     history, manage, importer, addFiles, addLinks, updateWs, browserHistory, resetWs, menu, download, toggleLock, backup, restore, extensions, writeBack, duplicatesCsv, findDuplicates, sortFolders,
-    rename, notes,
+    rename, notes, mcpAccess,
   };
   watchRequests();  // an extension asking to connect is answered from wherever the owner is in the page
   // The workspace switcher sits in the top bar beside the logo, so it is there in every view (Bookmarks, Open tabs,

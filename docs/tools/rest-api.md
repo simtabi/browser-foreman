@@ -100,6 +100,8 @@ role each needs in `x-role`); a test fails if a route and the document ever disa
 | `GET` | `/open/{code}` | the link | spends the code, signs the browser in (an `HttpOnly` cookie signed with the token, 30 days) and goes to the page; a used or old code answers `403` with how to open it |
 | `GET` | `/api/v1/settings` | owner | the configuration in force, without secrets |
 | `GET` | `/api/v1/settings/fields` | owner | every setting: `key`, `group`, `type`, `choices`, `value` (never a secret's), `set`, `source`, `editable` and why not, `risky`, `live`; plus `edit` (`safe` or `all`) and the config `folder`; see [editing from the page](../configuration.md#editing-from-the-page) |
+| `GET` | `/api/v1/mcp/clients` | owner | where this program's MCP server is registered with Claude: `places` (each `target` `folder`, `code` or `desktop`, with `registered`, `writes`, `current`, `where`), `program`, and `enabled`/`writes` from the configuration; `?dir=` names the project folder whose `.mcp.json` is meant; see [MCP](mcp.md#register-with-claude) |
+| `POST` | `/api/v1/mcp/clients` | owner | `{"target", "action": "register"\|"unregister", "writes", "dir"}`: adds, replaces or removes only the `bookmarks` entry, copying the file to `<file>.bak-<time>` first |
 | `PUT` | `/api/v1/settings` | owner, from this computer | `{values: {key: value}, confirm?}`: all or nothing; `403` for a setting the page may not change, `409` for a risky one without `confirm`; answers `result.changed`, `result.restart` (needs a restart) and `result.files` |
 | `POST` | `/api/v1/workspaces/{id}/rollback` | editor | body `{to}`: the state after entry `to` becomes the newest, as an entry you can undo |
 

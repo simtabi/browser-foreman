@@ -85,7 +85,7 @@ type Auth struct {
 // MCP is the Model Context Protocol server (`browser-foreman mcp`): off unless Enabled, read-only unless Writes.
 type MCP struct {
 	Enabled bool `json:"enabled" env:"BROFO_MCP" help:"Let an assistant reach Browser Foreman over MCP."`
-	Writes  bool `json:"writes" env:"BROFO_MCP_WRITES" help:"Let it change bookmarks too, not only read them."`
+	Writes  bool `json:"writes" env:"BROFO_MCP_WRITES" ui:"live" help:"Let it change bookmarks too, not only read them. A running assistant sees the change within a few seconds."`
 	// Folders limits writes to what is inside these folders (paths like "Bookmarks Bar/Inbox"); empty: anywhere.
 	Folders []string `json:"folders,omitempty" help:"Limit its changes to these folders, one per line, like Bookmarks Bar/Inbox."`
 	// Clients gives one MCP client, by the name it reports (clientInfo.name, such as "claude-code"), its own writes

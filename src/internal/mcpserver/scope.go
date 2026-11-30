@@ -41,7 +41,7 @@ func (t *tools) scopeFor(req *mcp.CallToolRequest) (Scope, string) {
 	if c, ok := t.opts.Clients[name]; ok {
 		return c, name
 	}
-	return Scope{Writes: t.opts.Writes, Folders: t.opts.Folders}, name
+	return Scope{Writes: t.writes.Load(), Folders: t.opts.Folders}, name
 }
 
 // errOutOfScope is a write the client's scope does not allow; the tool answers it as an error the assistant reads.

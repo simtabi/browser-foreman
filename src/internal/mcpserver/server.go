@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -62,13 +64,27 @@ func writes(title string, destructive bool) *mcp.ToolAnnotations {
 
 // New builds the server: the read tools always, the write tools only when some client may write; each write checks
 // its caller's scope.
-func New(api *API, o Options) *mcp.Server {
+func New(api *API, o Options) *mcp.Server { return NewLive(api, o).Server }
+
+// Live is a server whose server-wide writes switch (mcp.writes) can change while it runs: SetWrites adds or removes the
+// write tools, and the SDK tells the client its tool list changed. Each write also checks the switch as it runs, for
+// a client still holding the older list.
+type Live struct {
+	Server *mcp.Server
+	t      *tools
+	mu     sync.Mutex
+	on     bool // the write tools are offered now
+}
+
+// NewLive builds the server as New does, and keeps what SetWrites needs.
+func NewLive(api *API, o Options) *Live {
 	instructions := "Browser Foreman keeps bookmark workspaces (each with full history) and snapshots of open tabs. Start with list_workspaces, then search_bookmarks or read_folder. " + Notice
 	if !o.anyWrites() {
 		instructions += " Read-only: changing bookmarks is turned off (mcp.writes in the configuration)."
 	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "browser-foreman", Version: o.Version}, &mcp.ServerOptions{Instructions: instructions})
 	t := &tools{api: api, opts: o}
+	t.writes.Store(o.Writes)
 	mcp.AddTool(s, &mcp.Tool{Name: "list_workspaces", Description: "List the bookmark workspaces: id, name, bookmarks, folders, history length, locked, archived. include_archived: false leaves archived ones out.", Annotations: readOnly("List workspaces")}, t.listWorkspaces)
 	mcp.AddTool(s, &mcp.Tool{Name: "search_bookmarks", Description: "Search a workspace's bookmarks by words in the title, address, note, description or folder. Returns id, title, url, folder, status. The Trash is left out unless include_trash.", Annotations: readOnly("Search bookmarks")}, t.search)
 	mcp.AddTool(s, &mcp.Tool{Name: "read_folder", Description: "One folder of a workspace (path like \"Bookmarks Bar/Dev\"; empty for the top): its subfolders with counts, and its bookmarks.", Annotations: readOnly("Read a folder")}, t.readFolder)
@@ -89,9 +105,34 @@ func New(api *API, o Options) *mcp.Server {
 	s.AddPrompt(&mcp.Prompt{Name: "tidy-folder", Description: "Propose a tidier layout for a folder, and move bookmarks into it.", Arguments: []*mcp.PromptArgument{arg("workspace", "the workspace id", true), arg("folder", "the folder (a path)", true)}}, t.tidyPrompt)
 	s.AddPrompt(&mcp.Prompt{Name: "dedupe", Description: "Merge bookmarks that lead to the same page.", Arguments: []*mcp.PromptArgument{arg("workspace", "the workspace id", true)}}, t.dedupePrompt)
 	s.AddPrompt(&mcp.Prompt{Name: "auto-tag", Description: "Suggest tags for bookmarks, and add them.", Arguments: []*mcp.PromptArgument{arg("workspace", "the workspace id", true), arg("folder", "only this folder (a path)", false)}}, t.autoTagPrompt)
-	if !o.anyWrites() {
-		return s
+	l := &Live{Server: s, t: t}
+	if o.anyWrites() {
+		l.on = true
+		t.addWrites(s)
 	}
+	return l
+}
+
+// SetWrites turns the server-wide writes switch on or off while the server runs. Clients with their own scope
+// (mcp.clients) keep it; the write tools stay offered while any client may write.
+func (l *Live) SetWrites(on bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.t.writes.Store(on)
+	o := l.t.opts
+	o.Writes = on
+	switch want := o.anyWrites(); {
+	case want && !l.on:
+		l.t.addWrites(l.Server)
+	case !want && l.on:
+		l.Server.RemoveTools(WriteTools...)
+		l.Server.RemovePrompts("process-queue")
+	}
+	l.on = o.anyWrites()
+}
+
+// addWrites offers the tools and prompt that change bookmarks.
+func (t *tools) addWrites(s *mcp.Server) {
 	s.AddPrompt(&mcp.Prompt{Name: "process-queue", Description: "Work through the AI jobs waiting in Browser Foreman: tags to suggest, duplicates to judge."}, t.queuePrompt)
 	mcp.AddTool(s, &mcp.Tool{Name: "move_bookmarks", Description: "Move bookmarks or folders (by id) into a folder (by path), at the end or at index; create: true makes the folder when it is missing. One history entry; undo takes it back.", Annotations: writes("Move bookmarks", false)}, t.move)
 	mcp.AddTool(s, &mcp.Tool{Name: "rename", Description: "Rename a bookmark or folder (by id). One history entry.", Annotations: writes("Rename", false)}, t.rename)
@@ -106,12 +147,13 @@ func New(api *API, o Options) *mcp.Server {
 	mcp.AddTool(s, &mcp.Tool{Name: "next_ai_jobs", Description: "Take up to five AI jobs waiting in Browser Foreman (tags to suggest, or groups of look-alike bookmarks to judge), with the JSON each is answered with. A job taken is yours for 15 minutes.", Annotations: writes("Take AI jobs", false)}, t.nextJobs)
 	mcp.AddTool(s, &mcp.Tool{Name: "submit_ai_results", Description: "Answer an AI job from next_ai_jobs. The answer is checked against the job (only its bookmarks, at most three tags each); a job made to be applied then writes it as one history entry, where tags are added and duplicates go to the Trash.", Annotations: writes("Answer an AI job", false)}, t.submit)
 	mcp.AddTool(s, &mcp.Tool{Name: "run_ai_jobs", Description: "Answer waiting AI jobs with this client's own model, through MCP sampling, when the client offers it; otherwise use next_ai_jobs and submit_ai_results.", Annotations: writes("Run AI jobs", false)}, t.runJobs)
-	return s
 }
 
 type tools struct {
 	api  *API
 	opts Options
+	// writes is the server-wide switch as it is now (opts.Writes when built, then SetWrites).
+	writes atomic.Bool
 }
 
 // ---- shared ----

@@ -26,14 +26,32 @@ It is off until you turn it on, and read-only until you turn writes on too:
 | Key | Variable | Default | What it does |
 |---|---|---|---|
 | `mcp.enabled` | `BROFO_MCP` | `false` | `browser-foreman mcp` refuses to start without it |
-| `mcp.writes` | `BROFO_MCP_WRITES` | `false` | adds the 13 tools that change bookmarks |
+| `mcp.writes` | `BROFO_MCP_WRITES` | `false` | adds the 13 tools that change bookmarks; a running assistant sees a change within a few seconds, with no restart |
 | `mcp.folders` | — | none | limits writes to what is inside these folders (`["Bookmarks Bar/Inbox"]`); none: anywhere |
 | `mcp.clients` | — | none | gives one client, by the name it reports, its own `writes` and `folders` in place of the two above |
 
 The token is `BROFO_TOKEN` when set, else in `local` mode the configured `BROFO_API_TOKEN`. In `accounts` mode make one
 with `browser-foreman token create` and pass it as `BROFO_TOKEN`; the assistant then has that person's role.
 
-Add it to Claude Code:
+## Register with Claude
+
+One command registers it in a project's `.mcp.json`, in Claude Code for every folder, and in the Claude desktop app, or
+in one of them with `--target folder`, `code` or `desktop`:
+
+```bash
+browser-foreman mcp register --target all --dir ~/path/to/a/project
+browser-foreman mcp status --dir ~/path/to/a/project
+browser-foreman mcp unregister --target desktop
+```
+
+- Only its own entry (`bookmarks`, or `--name`) is added, replaced or removed; everything else in a file stays, and the
+  file is copied to `<file>.bak-<time>` first. A file that is not valid JSON is left alone.
+- The entry starts this program by its full path. `status` says when an entry points at another copy of it, and
+  registering again points it here.
+- `--writes` registers it with `BROFO_MCP_WRITES=1`, so that assistant may change bookmarks whatever `mcp.writes` says.
+- Claude Code needs the `claude` command; the desktop app reads its file when it starts, so restart it afterwards.
+
+The page does the same in Settings › Assistants › MCP access (owner only). By hand, Claude Code takes:
 
 ```bash
 claude mcp add bookmarks -- browser-foreman mcp

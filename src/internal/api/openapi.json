@@ -1378,6 +1378,32 @@
         }
       }
     },
+    "/api/v1/mcp/clients": {
+      "get": {
+        "summary": "Where this program's MCP server is registered with Claude (a project's .mcp.json given by ?dir=, Claude Code, the desktop app), and mcp.enabled and mcp.writes",
+        "tags": [
+          "Server"
+        ],
+        "x-role": "owner",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        }
+      },
+      "post": {
+        "summary": "Register or unregister it in one place: {target: folder|code|desktop, action: register|unregister, writes, dir}; a file is copied before it changes, and only the bookmarks entry is touched",
+        "tags": [
+          "Server"
+        ],
+        "x-role": "owner",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        }
+      }
+    },
     "/api/v1/browsers": {
       "get": {
         "summary": "The installed browsers, the system default, and the chosen ones",
