@@ -1,0 +1,101 @@
+package api
+
+import (
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// Behaviour the 2026-11-30 audit found with no test of its own.
+
+// Nothing merged: the duplicates download says so (404), rather than a file holding only its header row.
+func TestDuplicatesCSVWithNothingMerged(t *testing.T) {
+	h := seeded(t).Handler()
+	if w := send(h, "GET", "/api/v1/workspaces/main/duplicates.csv", ""); w.Code != 404 || !strings.Contains(w.Body.String(), "no copies were merged") {
+		t.Fatalf("nothing merged: %d %s", w.Code, w.Body)
+	}
+}
+
+// A workspace in the workspace Trash answers 410 for its history too, as for every other route.
+func TestHistoryOfADeletedWorkspaceIsGone(t *testing.T) {
+	h := seeded(t).Handler()
+	_ = send(h, "POST", "/api/v1/workspaces", `{"id":"other","name":"Other"}`)
+	if w := send(h, "POST", "/api/v1/workspaces/other/delete", `{"confirm":"other"}`); w.Code != 200 {
+		t.Fatalf("delete: %d %s", w.Code, w.Body)
+	}
+	if w := send(h, "GET", "/api/v1/workspaces/other/history", ""); w.Code != 410 {
+		t.Fatalf("history of a deleted workspace: %d, want 410", w.Code)
+	}
+	if w := send(h, "GET", "/api/v1/workspaces/nope/history", ""); w.Code != 404 {
+		t.Fatalf("history of no workspace: %d, want 404", w.Code)
+	}
+}
+
+// Undo takes back a rollback like any other change.
+func TestUndoTakesBackARollback(t *testing.T) {
+	h := seeded(t).Handler()
+	if w := send(h, "POST", "/api/v1/workspaces/main/trash", `{"ids":["go"]}`); w.Code != 201 {
+		t.Fatalf("trash: %d %s", w.Code, w.Body)
+	}
+	if w := send(h, "POST", "/api/v1/workspaces/main/rollback", `{"to":1}`); w.Code != 201 {
+		t.Fatalf("rollback: %d %s", w.Code, w.Body)
+	}
+	if tr, _ := tree(t, h); len(tr.Trash) != 0 {
+		t.Fatal("rollback to 1 kept the Trash")
+	}
+	if w := send(h, "POST", "/api/v1/workspaces/main/undo", ""); w.Code != 201 {
+		t.Fatalf("undo: %d %s", w.Code, w.Body)
+	}
+	if tr, _ := tree(t, h); len(tr.Trash) != 1 {
+		t.Fatal("undo did not take the rollback back")
+	}
+}
+
+// An export leaves the Trash out, in both formats.
+func TestExportLeavesTheTrashOut(t *testing.T) {
+	h := seeded(t).Handler()
+	if w := send(h, "POST", "/api/v1/workspaces/main/trash", `{"ids":["go"]}`); w.Code != 201 {
+		t.Fatalf("trash: %d %s", w.Code, w.Body)
+	}
+	for _, f := range []string{"html", "chrome"} {
+		w := send(h, "GET", "/api/v1/workspaces/main/export?format="+f, "")
+		if w.Code != 200 {
+			t.Fatalf("%s export: %d %s", f, w.Code, w.Body)
+		}
+		if strings.Contains(w.Body.String(), "go.dev") {
+			t.Errorf("%s export holds a bookmark that is in the Trash", f)
+		}
+	}
+}
+
+// A token with characters outside ASCII is refused, never a crash; a body with a negative length is refused too.
+func TestOddTokensAndLengthsAreRefused(t *testing.T) {
+	h := seeded(t).Handler()
+	if w := send(h, "GET", "/api/v1/workspaces", "", "Authorization", "Bearer tést "); w.Code != 401 && w.Code != 403 {
+		t.Errorf("a non-ASCII token: %d", w.Code)
+	}
+	r := httptest.NewRequest("POST", "/api/v1/workspaces/main/trash", strings.NewReader(`{"ids":["go"]}`))
+	r.Host = host
+	r.Header.Set("Authorization", "Bearer "+apiTok)
+	r.ContentLength = -5
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code >= 500 {
+		t.Errorf("a negative Content-Length: %d", w.Code)
+	}
+	if tr, _ := tree(t, h); len(tr.Trash) > 1 {
+		t.Error("a body with a negative length was applied twice")
+	}
+}
+
+// A locked workspace refuses saved tabs as it refuses every other change.
+func TestSaveLinksRefusedWhenLocked(t *testing.T) {
+	h := seeded(t).Handler()
+	if w := send(h, "PATCH", "/api/v1/workspaces/main", `{"locked":true}`); w.Code != 200 {
+		t.Fatalf("lock: %d %s", w.Code, w.Body)
+	}
+	w := send(h, "POST", "/api/v1/workspaces/main/save-links", `{"links":[{"url":"https://example.com/","title":"Example"}]}`)
+	if w.Code != 423 {
+		t.Fatalf("save-links on a locked workspace: %d %s, want 423", w.Code, w.Body)
+	}
+}

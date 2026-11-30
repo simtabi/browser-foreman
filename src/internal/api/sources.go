@@ -259,11 +259,13 @@ func (s *Server) duplicatesCSV(w http.ResponseWriter, r *http.Request) {
 	var buf bytes.Buffer
 	cw := csv.NewWriter(&buf)
 	_ = cw.Write([]string{"kept_title", "kept_url", "kept_in", "removed_title", "removed_url", "removed_was_in", "removed_added", "trashed_at", "removed_id", "kept_id"})
+	rows := 0
 	for _, d := range t.Trash {
 		keptID, ok := strings.CutPrefix(d.Reason, merge.DuplicateOf)
 		if !ok {
 			continue
 		}
+		rows++
 		keptID = strings.TrimSpace(keptID)
 		kept := nodes[keptID]
 		row := []string{"(no longer in the workspace)", "", ""}
@@ -283,6 +285,11 @@ func (s *Server) duplicatesCSV(w http.ResponseWriter, r *http.Request) {
 		_ = cw.Write(row)
 	}
 	cw.Flush()
+	// Nothing merged is said, not answered with a file holding only the header row.
+	if rows == 0 {
+		writeErr(w, 404, "no copies were merged away in this workspace")
+		return
+	}
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s-duplicates.csv"`, x.ID))
 	_, _ = w.Write(buf.Bytes())

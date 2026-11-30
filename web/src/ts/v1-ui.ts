@@ -478,6 +478,7 @@ function install(W: V1): void {
   async function duplicatesCsv(): Promise<void> {
     try {
       const r = await fetch(`api/v1/${ws("/duplicates.csv")}`, { headers: W.headers() });
+      if (r.status === 404) return toast("No copies were merged away in this workspace, so there is no list to download.", "info");
       if (!r.ok) throw new Error(`the server answered ${r.status}`);
       const a = el("a"); a.href = URL.createObjectURL(await r.blob()); a.download = `${W.id}-duplicates.csv`;
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000);

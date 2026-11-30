@@ -593,6 +593,10 @@ func canUndo(h []store.Entry) map[string]any {
 }
 
 func (s *Server) getHistory(w http.ResponseWriter, r *http.Request) {
+	// A workspace in the workspace Trash answers 410 here as on every other route (workspace()).
+	if _, ok := s.workspace(w, r); !ok {
+		return
+	}
 	h, err := s.Data.History(r.Context(), r.PathValue("id"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, 404, "no workspace with that id")
