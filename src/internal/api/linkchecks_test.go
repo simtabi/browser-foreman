@@ -38,7 +38,7 @@ func linkWorkspace(t *testing.T, s *Server, base string) {
 // busy machine, where a throttled site's pause alone takes a good part of it.
 func waitCheck(t *testing.T, h http.Handler, id string) map[string]store.LinkResult {
 	t.Helper()
-	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); {
+	for deadline := testDeadline(t); time.Now().Before(deadline); {
 		var out struct {
 			Job     struct{ Done bool }
 			Results map[string]store.LinkResult
@@ -51,6 +51,16 @@ func waitCheck(t *testing.T, h http.Handler, id string) map[string]store.LinkRes
 	}
 	t.Fatal("the check never finished")
 	return nil
+}
+
+// testDeadline is how long a test may wait for a background job: until shortly before go test's own timeout, so a
+// check that is slow under a loaded machine is waited out instead of failed by a fixed clock.
+func testDeadline(t *testing.T) time.Time {
+	t.Helper()
+	if d, ok := t.Deadline(); ok {
+		return d.Add(-5 * time.Second)
+	}
+	return time.Now().Add(5 * time.Minute)
 }
 
 func start(t *testing.T, h http.Handler, body string) string {
@@ -97,13 +107,19 @@ func TestLinkChecksStoreResultsAndReportChanges(t *testing.T) {
 	if len(res) != 1 || res[site.URL+"/b"].Status != "dead" {
 		t.Fatalf("%+v", res)
 	}
-	time.Sleep(50 * time.Millisecond)
-	evs, _ := s.Bus.Since(0)
-	var kinds []string
-	for _, e := range evs {
-		kinds = append(kinds, e.Type)
+	const want = "linkcheck.started,linkcheck.finished,linkcheck.started,link.checked,linkcheck.finished"
+	var got string
+	for deadline := testDeadline(t); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
+		evs, _ := s.Bus.Since(0)
+		var kinds []string
+		for _, e := range evs {
+			kinds = append(kinds, e.Type)
+		}
+		if got = strings.Join(kinds, ","); got == want {
+			break
+		}
 	}
-	if got := strings.Join(kinds, ","); got != "linkcheck.started,linkcheck.finished,linkcheck.started,link.checked,linkcheck.finished" {
+	if got != want {
 		t.Fatal(got)
 	}
 	_ = json.Unmarshal(send(h, "GET", "/api/v1/workspaces/links/links", "").Body.Bytes(), &stored)
