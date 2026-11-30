@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -43,9 +44,10 @@ func callServer(ctx context.Context, c config.Config, method, path string, body,
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	wait := callTimeout(c)
+	resp, err := (&http.Client{Timeout: wait}).Do(req)
 	if err != nil {
-		return fmt.Errorf("the server is not answering on %s: start it with `browser-foreman serve`", addr)
+		return unreachable(err, addr, wait)
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
@@ -58,6 +60,21 @@ func callServer(ctx context.Context, c config.Config, method, path string, body,
 		return nil
 	}
 	return json.Unmarshal(raw, out)
+}
+
+// callTimeout is how long a call to the server waits: 30 seconds, or longer than the server may wait for a webhook's
+// receiver (webhooks.timeout, up to 2 minutes), so `webhook test` hears the server's own answer.
+func callTimeout(c config.Config) time.Duration {
+	return max(30*time.Second, c.Webhooks.Timeout.Duration+15*time.Second)
+}
+
+// unreachable says why a call got no answer: a server that is slow is not a server that is not running.
+func unreachable(err error, addr string, wait time.Duration) error {
+	var ne net.Error
+	if errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()) {
+		return fmt.Errorf("the server on %s did not answer within %s", addr, wait)
+	}
+	return fmt.Errorf("the server is not answering on %s: start it with `browser-foreman serve`", addr)
 }
 
 type hook struct {
