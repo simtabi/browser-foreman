@@ -195,7 +195,13 @@ func Merge(base store.Tree, sources []Source, separate bool, now int64) (Result,
 			for _, c := range n.Children {
 				if c.Kind == store.KindFolder {
 					p := join(path, c.Title)
-					folderAt(p)
+					_, had := folders[p]
+					f := folderAt(p)
+					// A root the importer marked (store.BarFolderID, OtherFolderID) keeps its id in a folder made
+					// for it, so write-back finds it whatever its title's language.
+					if !had && n == s.Tree.Root && (c.ID == store.BarFolderID || c.ID == store.OtherFolderID) && !used[c.ID] {
+						f.ID, used[c.ID] = c.ID, true
+					}
 					walk(c, p)
 					continue
 				}

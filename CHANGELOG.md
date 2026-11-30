@@ -51,6 +51,9 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
   browser deleted or moved into Mobile is not made again.
 - Two top folders of one root in an export (one merged from two browsers) that each hold a folder of the same name,
   such as *Work*, write back as one *Work* holding what both held, instead of two.
+- A bookmarks HTML file exported by a browser in another language writes back to the right roots: its toolbar and
+  Firefox's Other Bookmarks are known by the browser's marks on them, not their titles. Writing a German Firefox
+  export back to Firefox put its toolbar and Other Bookmarks inside the menu. Exporting such a toolbar marks it too.
 - A reload right after an edit shows the saved tree: the page reloads once when it was rendered before the save made
   as it closed had landed.
 

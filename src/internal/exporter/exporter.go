@@ -31,7 +31,7 @@ func Netscape(w io.Writer, t store.Tree) error {
 			}
 			if c.Kind == store.KindFolder {
 				bar := ""
-				if depth == 1 && strings.EqualFold(c.Title, "Bookmarks Bar") {
+				if depth == 1 && (c.ID == store.BarFolderID || strings.EqualFold(c.Title, "Bookmarks Bar")) {
 					bar = ` PERSONAL_TOOLBAR_FOLDER="true"`
 				}
 				fmt.Fprintf(&b, "%s<DT><H3%s%s>%s</H3>\n", pad, added, bar, html.EscapeString(c.Title))

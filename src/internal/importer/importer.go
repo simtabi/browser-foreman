@@ -154,7 +154,8 @@ func ReadNetscape(b []byte) (store.Tree, error) {
 	inTitle, inDD := "", false
 	var href, added string
 	var bar *store.Node // the top-level folder a Chromium browser marks as its bookmarks bar
-	barNext, firefox := false, false
+	barNext, otherNext, firefox := false, false, false
+	var other *store.Node // the top-level folder Firefox marks as its Other Bookmarks
 	for {
 		tt := z.Next()
 		switch tt {
@@ -181,7 +182,8 @@ func ReadNetscape(b []byte) (store.Tree, error) {
 				added = attrs["add_date"]
 				if len(stack) == 1 {
 					barNext = strings.EqualFold(attrs["personal_toolbar_folder"], "true")
-					firefox = firefox || strings.EqualFold(attrs["unfiled_bookmarks_folder"], "true")
+					otherNext = strings.EqualFold(attrs["unfiled_bookmarks_folder"], "true")
+					firefox = firefox || otherNext
 				}
 				text.Reset()
 			case "a":
@@ -212,9 +214,12 @@ func ReadNetscape(b []byte) (store.Tree, error) {
 				parent := stack[len(stack)-1]
 				parent.Children = append(parent.Children, f)
 				if barNext && len(stack) == 1 && bar == nil {
-					bar = f
+					bar, f.ID = f, store.BarFolderID
 				}
-				barNext = false
+				if otherNext && len(stack) == 1 && other == nil {
+					other, f.ID = f, store.OtherFolderID
+				}
+				barNext, otherNext = false, false
 				pending, last, inTitle = f, f, ""
 			case "a":
 				bm := &store.Node{ID: id.next(), Kind: store.KindBookmark, Title: clean(text.String()), URL: strings.TrimSpace(href), Added: unix(added)}

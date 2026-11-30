@@ -49,6 +49,13 @@ const (
 	KindBookmark = "bookmark"
 )
 
+// The ids an imported bookmarks HTML file gives the folders it marks as a browser's roots (PERSONAL_TOOLBAR_FOLDER,
+// UNFILED_BOOKMARKS_FOLDER), so write-back and export find them whatever language their titles are in.
+const (
+	BarFolderID   = "html-toolbar"
+	OtherFolderID = "html-unfiled"
+)
+
 // Tree is a workspace's bookmarks: an unnamed root folder holding the browser roots (Bookmarks Bar, Other bookmarks…),
 // and the Trash: what was removed, with where it came from, so it can go back. An empty Trash is left out of the JSON,
 // so trees stored before the Trash existed keep their content hash.

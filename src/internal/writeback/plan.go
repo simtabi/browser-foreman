@@ -48,6 +48,9 @@ var firefoxRoots = map[string]string{
 	"ext-menu________": Menu, "ext-toolbar_____": Bar, "ext-unfiled_____": Other, "ext-mobile______": Mobile,
 }
 
+// importedRoots names the roots an imported bookmarks HTML file marked, by the ids the importer gives them.
+var importedRoots = map[string]string{store.BarFolderID: Bar, store.OtherFolderID: Other}
+
 // profileRoles names the role of each top folder of a profile's own tree: Firefox's roots by their ids, Chromium's
 // by position (bar, other, mobile). A top folder that is neither is left as it is (fixed).
 func profileRoles(t store.Tree) map[*store.Node]string {
@@ -95,6 +98,9 @@ func titleRoles(t store.Tree, menu bool, fixedIDs map[string]bool) map[*store.No
 			out[top] = ""
 		default:
 			r := roleOf(top.Title)
+			if r == "" {
+				r = importedRoots[top.ID]
+			}
 			if r == "" && menu {
 				r = firefoxRoots[top.ID]
 			}
