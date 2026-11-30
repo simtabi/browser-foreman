@@ -27,6 +27,9 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
   the server is slow rather than not running.
 - `doctor` checks the storage folder without making it, and checks a `postgres` store by connecting.
 - Writing a file through a symbolic link keeps the link, and the folder is synced after the rename.
+- Mobile bookmarks is left as the browser has it in both write-back modes: `replace` no longer writes a bookmark in
+  Mobile a second time elsewhere, a cleanup change that this overrides is listed as a conflict, and a folder the
+  browser deleted or moved into Mobile is not made again.
 - A reload right after an edit shows the saved tree: the page reloads once when it was rendered before the save made
   as it closed had landed.
 

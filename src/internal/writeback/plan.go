@@ -355,21 +355,23 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 			rep.RenamedSince = append(rep.RenamedSince, renamed(tx, bx.n.Title))
 		}
 		x := tl.marks[k]
-		if x == nil || mode == Replace {
+		if x == nil {
 			continue
 		}
 		oursMoved := o.marks[k] != nil && place(o.marks[k]) != place(bx)
 		oursRenamed := o.marks[k] != nil && clean(o.marks[k].n.Title) != clean(bx.n.Title)
 		if strings.HasPrefix(tx.parent.path, Mobile) {
-			// The target keeps Mobile bookmarks as the profile has it. A move into it made by the profile alone is
-			// taken; any change the cleanup made to a bookmark there is a conflict the preview shows, and the cleanup's
-			// copy is written beside Mobile's own.
-			if !strings.HasPrefix(bx.parent.path, Mobile) && !oursMoved && !oursRenamed {
-				detach(x)
-				delete(tl.marks, k)
-			} else {
+			// Mobile bookmarks is the profile's own in both modes: the write never edits it, so a bookmark there is
+			// not written a second time elsewhere. When that overrides a change the cleanup made (it moved the
+			// bookmark out of Mobile, or changed one the profile moved in), the preview shows a conflict.
+			if strings.HasPrefix(bx.parent.path, Mobile) || oursMoved || oursRenamed {
 				rep.Conflicts = append(rep.Conflicts, item(x))
 			}
+			detach(x)
+			delete(tl.marks, k)
+			continue
+		}
+		if mode == Replace {
 			continue
 		}
 		if place(tx) != place(bx) {
@@ -404,6 +406,24 @@ func Plan(base, ours, theirs store.Tree, mode Mode) (store.Tree, Report, error) 
 		f.n.Children = append(f.n.Children, c)
 		f.kids = append(f.kids, x)
 		tl.marks[tx.key] = x
+	}
+
+	// A folder of the export that the profile no longer has at its path (it moved it into Mobile, or deleted it) and
+	// that is left empty here is not made again, in either mode: as with a bookmark deleted since the export.
+	var prune func(x *node)
+	prune = func(x *node) {
+		for _, c := range slices.Clone(x.kids) {
+			if c.n.Kind != store.KindFolder {
+				continue
+			}
+			prune(c)
+			if len(c.kids) == 0 && b.folders[c.path] != nil && th.folders[c.path] == nil {
+				detach(c)
+			}
+		}
+	}
+	for _, r := range edited {
+		prune(tl.roots[r])
 	}
 
 	// Ids: theirs' for every match (roots by role, folders by path, bookmarks by key); anything else is new.

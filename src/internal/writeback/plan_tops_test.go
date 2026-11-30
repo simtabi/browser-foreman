@@ -52,8 +52,8 @@ func TestTwoTopFoldersForOneRootAreOneRoot(t *testing.T) {
 	}
 }
 
-// The browser moved a bookmark into Mobile bookmarks after the export. Merge keeps it there, once; replace keeps the
-// cleanup's copy as a new bookmark beside Mobile's own. Either way no id appears twice.
+// The browser moved a bookmark into Mobile bookmarks after the export. Both modes keep it there, once, and no id
+// appears twice (plan_mobile_test.go has the rule for both modes).
 func TestABookmarkMovedIntoMobileIsNotThereTwice(t *testing.T) {
 	base := tree(f("n1", "Bookmarks bar", b("n3", "X", "https://x.example/")), f("n2", "Other bookmarks"))
 	ours := tree(f("w1", "Bookmarks bar", b("w3", "X", "https://x.example/")), f("w2", "Other bookmarks"))

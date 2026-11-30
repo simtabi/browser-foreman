@@ -22,7 +22,10 @@ bookmarks instead of deleting and recreating them. Titles that differ only in sp
 | `merge` | applied | Bookmarks it added stay, in their folders. Ones it deleted stay deleted. Its new titles stay unless the cleanup renamed the same bookmark. Its moves stay unless the cleanup moved the same bookmark. |
 | `replace` | applied | Bookmarks it added are dropped, once you confirm their number with `--drop-new`. Ones it deleted stay deleted. |
 
-*Mobile bookmarks* is never changed. Notes, descriptions, ratings and tags have no place in a browser and stay in
+*Mobile bookmarks* is never changed, in either mode, and a bookmark in it is never written a second time elsewhere.
+When that overrides the cleanup (it moved a bookmark out of Mobile, or changed one the profile has since moved in),
+the preview lists it under conflicts. A folder the profile deleted, or moved into Mobile, after the export is not made
+again. Notes, descriptions, ratings and tags have no place in a browser and stay in
 Browser Foreman; the report counts them.
 
 ## Routes
