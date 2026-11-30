@@ -41,6 +41,25 @@ func OpenJSON(dir string) (*JSONStore, error) {
 
 func (s *JSONStore) Close() error { return nil }
 
+// lock holds the store for one operation: s.mu within this process, and a lock on json/.lock across processes, since
+// commands such as import, and `mcp` with no server running, open the same folder beside the server. It returns the
+// release. A lock that cannot be taken (a file system without locks) leaves the in-process lock alone in force.
+func (s *JSONStore) lock() func() {
+	s.mu.Lock()
+	f, err := os.OpenFile(filepath.Join(s.root, ".lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err == nil && lockFile(f) != nil {
+		f.Close()
+		f = nil
+	}
+	return func() {
+		if f != nil {
+			_ = unlockFile(f)
+			f.Close()
+		}
+		s.mu.Unlock()
+	}
+}
+
 func (s *JSONStore) wsDir(id string) string { return filepath.Join(s.root, "workspaces", id) }
 
 func writeAtomic(path string, b []byte) error { return atomicfile.Write(path, b, 0o600) }
@@ -60,8 +79,7 @@ func (s *JSONStore) CreateWorkspace(_ context.Context, id, name string, at time.
 	if err := ValidID(id); err != nil {
 		return Workspace{}, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	made := true
 	if err := os.Mkdir(s.wsDir(id), 0o700); err != nil {
 		if !errors.Is(err, os.ErrExist) {
@@ -110,8 +128,7 @@ func (s *JSONStore) Workspace(_ context.Context, id string) (Workspace, error) {
 	if ValidID(id) != nil {
 		return Workspace{}, ErrNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	return s.workspace(id)
 }
 
@@ -143,8 +160,7 @@ func (s *JSONStore) UpdateWorkspace(_ context.Context, w Workspace) error {
 	if ValidID(w.ID) != nil {
 		return ErrNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	old, err := s.workspace(w.ID)
 	if err != nil {
 		return err
@@ -204,8 +220,7 @@ func (s *JSONStore) History(_ context.Context, id string) ([]Entry, error) {
 	if ValidID(id) != nil {
 		return nil, ErrNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	if _, err := os.Stat(s.wsDir(id)); errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotFound
 	}
@@ -219,8 +234,7 @@ func (s *JSONStore) Commit(_ context.Context, id string, base int, c Change, at 
 	if ValidID(id) != nil {
 		return Entry{}, ErrNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	w, err := s.workspace(id)
 	if err != nil {
 		return Entry{}, err
@@ -268,8 +282,7 @@ func (s *JSONStore) State(_ context.Context, id string, seq int) (Tree, Entry, e
 	if ValidID(id) != nil {
 		return Tree{}, Entry{}, ErrNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	h, err := s.history(id)
 	if err != nil {
 		return Tree{}, Entry{}, err
@@ -301,14 +314,12 @@ func (s *JSONStore) SaveTabs(_ context.Context, t TabSnapshot) error {
 	if err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	return writeAtomic(filepath.Join(s.root, "tabs", t.ID+".json"), b)
 }
 
 func (s *JSONStore) TabSnapshots(_ context.Context, limit int) ([]TabSnapshot, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	ents, err := os.ReadDir(filepath.Join(s.root, "tabs"))
 	if err != nil {
 		return nil, err
@@ -343,8 +354,7 @@ func (s *JSONStore) TabSnapshot(_ context.Context, id string) (TabSnapshot, erro
 	if ValidID(id) != nil {
 		return TabSnapshot{}, ErrNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	b, err := os.ReadFile(filepath.Join(s.root, "tabs", id+".json"))
 	if errors.Is(err, os.ErrNotExist) {
 		return TabSnapshot{}, ErrNotFound
@@ -360,8 +370,7 @@ func (s *JSONStore) PurgeWorkspace(_ context.Context, id string) error {
 	if ValidID(id) != nil {
 		return ErrNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	if _, err := os.Stat(filepath.Join(s.wsDir(id), "workspace.json")); err != nil {
 		return ErrNotFound
 	}
