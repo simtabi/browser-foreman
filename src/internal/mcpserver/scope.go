@@ -54,9 +54,12 @@ func outOfScope(who, what string) error {
 	return fmt.Errorf("%w: %s may not %s (mcp.folders and mcp.clients in the configuration say what each client may change)", errOutOfScope, who, what)
 }
 
-// inside says whether path lies inside one of folders: the folder itself or anything under it.
+// inside says whether path lies inside one of folders: the folder itself or anything under it. Both are compared in
+// one form (normPath), so a scope written with a bare "%" still names its folder.
 func inside(path string, folders []string) bool {
+	path = normPath(path)
 	for _, f := range folders {
+		f = normPath(f)
 		if path == f || strings.HasPrefix(path, f+"/") {
 			return true
 		}
@@ -68,6 +71,18 @@ func inside(path string, folders []string) bool {
 // "Work/Notes" at the top is never taken for the folder Notes inside Work, and so never falls inside a "Work" scope.
 func segment(title string) string {
 	return strings.NewReplacer("%", "%25", "/", "%2F").Replace(title)
+}
+
+// unsegment is the title a step of a path stands for: %2F is "/", %25 is "%", and any other "%" is itself.
+func unsegment(part string) string { return strings.NewReplacer("%2F", "/", "%2f", "/", "%25", "%").Replace(part) }
+
+// normPath writes a path the one way paths does: each step's title escaped by segment.
+func normPath(path string) string {
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	for i, p := range parts {
+		parts[i] = segment(unsegment(p))
+	}
+	return strings.Join(parts, "/")
 }
 
 // paths maps every node of t to its path: a folder's own path, a bookmark's folder path plus its title.

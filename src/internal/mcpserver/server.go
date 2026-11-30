@@ -180,8 +180,9 @@ func folderAt(root *store.Node, path string) (*store.Node, error) {
 	}
 	for _, part := range strings.Split(path, "/") {
 		var next *store.Node
+		title := unsegment(part)
 		for _, c := range f.Children {
-			if c.Kind == store.KindFolder && c.Title == part {
+			if c.Kind == store.KindFolder && c.Title == title {
 				next = c
 				break
 			}
@@ -477,7 +478,7 @@ func (t *tools) ensureFolder(ctx context.Context, workspace, path string, create
 			parent = f
 			continue
 		}
-		title := part
+		title := unsegment(part)
 		if err := t.api.do(ctx, "POST", ws(workspace)+"/nodes", map[string]any{"parent": parent.ID, "kind": store.KindFolder, "title": &title}, nil); err != nil {
 			return nil, err
 		}

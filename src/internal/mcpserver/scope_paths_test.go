@@ -27,3 +27,28 @@ func TestASlashInATitleDoesNotReachIntoAScope(t *testing.T) {
 		t.Fatalf("path %q", at["fake"])
 	}
 }
+
+// A path writes "/" inside a title as %2F and "%" as %25, everywhere: a folder titled "CI/CD" is found and scoped by
+// "Bar/CI%2FCD", and a scope written with a bare "%" ("100% Done") still means the folder of that title.
+func TestPathsWriteSlashAndPercentOneWay(t *testing.T) {
+	root := &store.Node{ID: "root", Kind: store.KindFolder, Children: []*store.Node{
+		{ID: "bar", Kind: store.KindFolder, Title: "Bar", Children: []*store.Node{
+			{ID: "ci", Kind: store.KindFolder, Title: "CI/CD"},
+			{ID: "pct", Kind: store.KindFolder, Title: "100% Done", Children: []*store.Node{
+				{ID: "x", Kind: store.KindBookmark, Title: "X", URL: "https://x.example/"}}},
+		}},
+	}}
+	if f, err := folderAt(root, "Bar/CI%2FCD"); err != nil || f.ID != "ci" {
+		t.Fatalf("the folder titled CI/CD: %v %v", f, err)
+	}
+	if f, err := folderAt(root, "Bar/100% Done"); err != nil || f.ID != "pct" {
+		t.Fatalf("the folder titled 100%% Done, written with a bare %%: %v %v", f, err)
+	}
+	at := paths(store.Tree{Root: root})
+	if !inside(at["x"], []string{"Bar/100% Done"}) || !inside(at["ci"], []string{"Bar/CI%2FCD"}) {
+		t.Fatalf("scopes do not match the paths %q %q", at["x"], at["ci"])
+	}
+	if inside(at["ci"], []string{"Bar/CI"}) {
+		t.Fatal("CI/CD counts as inside a CI scope")
+	}
+}
