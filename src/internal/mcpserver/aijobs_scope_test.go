@@ -27,7 +27,9 @@ func TestAFolderScopedClientTakesOnlyJobsItMayAnswer(t *testing.T) {
 	if len(jobs) != 1 || jobs[0].(map[string]any)["folder"] != "Bookmarks Bar/Dev" {
 		t.Fatalf("took %v; want only the job inside Dev", jobs)
 	}
-	var list struct{ Jobs []struct{ Folder, State string } }
+	var list struct {
+		Jobs []struct{ Folder, State string }
+	}
 	if err := a.get(ctx, "ai/jobs", &list); err != nil {
 		t.Fatal(err)
 	}

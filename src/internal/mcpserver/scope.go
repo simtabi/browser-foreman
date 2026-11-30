@@ -74,7 +74,9 @@ func segment(title string) string {
 }
 
 // unsegment is the title a step of a path stands for: %2F is "/", %25 is "%", and any other "%" is itself.
-func unsegment(part string) string { return strings.NewReplacer("%2F", "/", "%2f", "/", "%25", "%").Replace(part) }
+func unsegment(part string) string {
+	return strings.NewReplacer("%2F", "/", "%2f", "/", "%25", "%").Replace(part)
+}
 
 // normPath writes a path the one way paths does: each step's title escaped by segment.
 func normPath(path string) string {
