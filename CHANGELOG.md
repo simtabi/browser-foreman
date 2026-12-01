@@ -19,10 +19,18 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Fixed
 
+- Signing out over HTTPS clears the session cookie with the same `Secure` flag sign-in set it with, so the browser
+  lets the empty cookie replace it.
+- The JSON store reads a history entry's tree only when the entry names it by its SHA-256. An edited `history.jsonl`
+  naming a path, such as `../../x`, is reported as damage instead of being read.
 - A local build (`make build`, `make cross`) is named by its release tag, `v0.3.0-…`; it was named `src/v0.3.0-…`
   after the Go module's tag on the same commit.
 - `make cross` leaves Finder's `.DS_Store` out of `build/checksums.txt`, where it failed the check as soon as Finder
   showed the folder.
+
+### Changed
+
+- `modelcontextprotocol/go-sdk` v1.9.0 and `modernc.org/sqlite` v1.63.0 (Dependabot #18).
 
 ## [0.3.0] - 2026-12-01
 

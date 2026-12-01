@@ -297,6 +297,10 @@ func (s *JSONStore) State(_ context.Context, id string, seq int) (Tree, Entry, e
 		}
 		e = h[seq-1]
 	}
+	// The entry names its tree by the tree's hash; anything else (an edited history.jsonl) is not read as a path.
+	if !validHash(e.Snap) {
+		return Tree{}, e, fmt.Errorf("history entry %d of %s names no tree (%q): the history file is damaged", e.Seq, id, e.Snap)
+	}
 	b, err := os.ReadFile(filepath.Join(s.root, "snapshots", e.Snap+".json"))
 	if err != nil {
 		return Tree{}, e, err

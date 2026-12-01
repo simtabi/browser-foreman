@@ -215,7 +215,9 @@ func (s *Server) signOut(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie(SessionCookie); err == nil {
 		_ = s.Data.DeleteSession(r.Context(), auth.HashSecret(c.Value))
 	}
-	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode, MaxAge: -1})
+	// Secure as sign-in set it, so over HTTPS the browser lets this replace that cookie.
+	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: "", Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
+		Secure: s.secure(r), MaxAge: -1})
 	w.WriteHeader(http.StatusNoContent)
 }
 
