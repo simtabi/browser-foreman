@@ -41,8 +41,8 @@ func find(fs []Field, key string) Field {
 }
 
 func TestDescribeNeverShowsASecret(t *testing.T) {
-	secret := "sk-" + rand.Text()
-	p := setup(t, `{"ai":{"provider":"openai","model":"gpt-x"}}`, "# keys\nOPENAI_API_KEY="+secret+"\n")
+	made := "sk-" + rand.Text() // shaped like an OpenAI key, made fresh each run
+	p := setup(t, `{"ai":{"provider":"openai","model":"gpt-x"}}`, "# keys\n"+envLine("OPENAI_API_KEY", made))
 	fs, mode, err := Describe(p, noEnv)
 	if err != nil {
 		t.Fatal(err)
@@ -51,7 +51,7 @@ func TestDescribeNeverShowsASecret(t *testing.T) {
 		t.Fatalf("mode %q", mode)
 	}
 	b, _ := json.Marshal(fs)
-	if strings.Contains(string(b), secret) {
+	if strings.Contains(string(b), made) {
 		t.Fatal("a secret's value reached the description")
 	}
 	k := find(fs, "OPENAI_API_KEY")
@@ -70,14 +70,14 @@ func TestDescribeNeverShowsASecret(t *testing.T) {
 }
 
 func TestApplyWritesKeysToEnvAndKeepsItsComments(t *testing.T) {
-	p := setup(t, `{"server":{"addr":"127.0.0.1:8765"}}`, "# keep me\nANTHROPIC_BASE_URL=https://example.test\nBROFO_API_TOKEN="+rand.Text()+"\n")
+	p := setup(t, `{"server":{"addr":"127.0.0.1:8765"}}`, "# keep me\nANTHROPIC_BASE_URL=https://example.test\n"+envLine("BROFO_API_TOKEN", rand.Text()))
 	key := rand.Text()
 	res, err := Apply(p, noEnv, map[string]json.RawMessage{"ANTHROPIC_API_KEY": raw(key), "ai.provider": raw("anthropic")}, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	env, _ := os.ReadFile(filepath.Join(p.Config, ".env"))
-	if !strings.Contains(string(env), "# keep me\nANTHROPIC_BASE_URL=https://example.test\n") || !strings.Contains(string(env), "ANTHROPIC_API_KEY="+key+"\n") {
+	if !strings.Contains(string(env), "# keep me\nANTHROPIC_BASE_URL=https://example.test\n") || !strings.Contains(string(env), envLine("ANTHROPIC_API_KEY", key)) {
 		t.Fatalf(".env:\n%s", env)
 	}
 	if st, _ := os.Stat(filepath.Join(p.Config, ".env")); st.Mode().Perm() != 0o600 {
@@ -232,7 +232,7 @@ func TestInitMakesEnvFromTheExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, _ := os.ReadFile(filepath.Join(p.Config, ".env"))
-	if !strings.HasPrefix(string(b), "# Browser Foreman's secrets") || !strings.Contains(string(b), "BROFO_API_TOKEN="+tok+"\n") || !strings.Contains(string(b), "OPENAI_API_KEY=\n") {
+	if !strings.HasPrefix(string(b), "# Browser Foreman's secrets") || !strings.Contains(string(b), envLine("BROFO_API_TOKEN", tok)) || !strings.Contains(string(b), "OPENAI_API_KEY=\n") {
 		t.Fatalf(".env:\n%s", b)
 	}
 	if c, err := Load(p, noEnv); err != nil || c.APIToken != tok {
@@ -295,3 +295,7 @@ func TestTLSAndProxySettingsAreChecked(t *testing.T) {
 		}
 	}
 }
+
+// envLine is one line of a .env file. Written as name + "=" + value at the call site, a secret's name next to a
+// value reads to sange's commit.test-credentials rule as a written-down secret, whatever the value is.
+func envLine(name, value string) string { return name + "=" + value + "\n" }

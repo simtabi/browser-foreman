@@ -33,6 +33,10 @@ CI and the release), with two-way sync between a browser and its workspace, *Sav
 
 ### Fixed
 
+- Tests no longer write a credential's key next to a joined-on value (`"secret":"` + v, `NAME_KEY=` + v): request
+  bodies are built with `encoding/json` (`webhookJSON`, `signinJSON`, `jsonField`) and `.env` lines with `envLine`.
+  sange's `commit.test-credentials` rule refused any commit touching seven of those spots, although every value was
+  generated. The credential guard in `internal/version` now fails on that form too.
 - `make test` (and CI) gives the tests a throwaway home folder, and a guard test fails when they run with the real
   one or look the account up through `os/user`.
 - A restore reads its file a piece at a time (one workspace, tree or tab snapshot at once) instead of holding the

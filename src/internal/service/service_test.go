@@ -1,6 +1,7 @@
 package service
 
 import (
+	"crypto/rand"
 	"strings"
 	"testing"
 
@@ -63,7 +64,7 @@ func TestTheTaskCommandCarriesTheEnvironment(t *testing.T) {
 }
 
 func TestNewSpecRefusesWhatCannotRunAtLogin(t *testing.T) {
-	env := map[string]string{"XDG_STATE_HOME": "/state", "HOME": "/home/u", "BROFO_API_TOKEN": "x"}
+	env := map[string]string{"XDG_STATE_HOME": "/state", "HOME": "/home/u", "BROFO_API_TOKEN": rand.Text()}
 	get := func(k string) string { return env[k] }
 	s, err := NewSpec("/usr/local/bin/browser-foreman", "/state/browser-foreman", get)
 	if err != nil || s.Log != "/state/browser-foreman/service.log" || len(s.Env) != 1 || s.Env["XDG_STATE_HOME"] != "/state" {

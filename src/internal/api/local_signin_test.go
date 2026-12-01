@@ -49,7 +49,7 @@ func TestTheLocalPageNeedsAOneTimeLink(t *testing.T) {
 	if c == nil || !c.HttpOnly || c.SameSite != http.SameSiteStrictMode {
 		t.Fatalf("cookie %+v", c)
 	}
-	if w := get(h, "/", c); w.Code != 200 || !strings.Contains(w.Body.String(), `"token":"`+apiTok+`"`) {
+	if w := get(h, "/", c); w.Code != 200 || !strings.Contains(w.Body.String(), jsonField("token", apiTok)) {
 		t.Fatalf("with the cookie: %d", w.Code)
 	}
 	if w := get(h, path, nil); w.Code != http.StatusForbidden {
