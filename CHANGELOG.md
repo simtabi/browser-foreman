@@ -5,27 +5,31 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
-### Added
+## [0.3.0] - 2026-12-01
 
-- The page saves only what changed: `PATCH /api/v1/workspaces/{id}/tree` takes the changed nodes since the head in
-  `If-Match`, and the server rebuilds and records the tree as a whole-tree save would. One edit in a 4,000-bookmark
-  workspace sent about 31 KB instead of 596 KB, small enough to go out as the tab closes. A page left as it loaded
-  sends nothing, and leaving a page after an edit no longer sends a save that changes nothing.
-- The MCP server has a `redo` tool, the partner of `undo`; a folder-scoped client cannot use it.
-- `server.hosts`: in accounts mode, the names the server answers to; any other Host is refused, which closes DNS
-  rebinding there too. Empty (the default) answers any name, as before.
-- The link re-check card says which outside services a run asks (GitHub, through `gh`, and the Stack Exchange API).
-  History entries with no recorded author read "not recorded"; write-back's own entries are recorded as write-back.
-- Each history entry records who made it (`by`): the user, the API token's name when one was used, "via MCP" for the
-  assistant, and `cli` or `ai` for those. The history view shows it, with counts of the changes kept, undone, redone
-  and gone back.
-- `browser-foreman mcp register|unregister|status` and Settings › Assistants register the MCP server with Claude: a
-  project folder's `.mcp.json`, Claude Code for every folder, or the Claude desktop app. Each file is backed up first.
-- `writeback.enabled` (on by default) switches off every write into a browser; `apply` and the API then refuse.
-- A restore saves everything first, to `backups/before-restore-<time>.json.gz` in the state folder, and the page asks
-  you to type "restore" before it starts.
-- A Chrome export carries Chromium's own checksum, so Chrome loads it as a profile's Bookmarks file.
-- Turning `mcp.writes` on or off reaches a running MCP server within seconds, without a restart.
+A security, reliability and hygiene pass over the whole project (the server, the web page, the extension, the tests,
+CI and the release), with two-way sync between a browser and its workspace, *Save this page* in the extension and a
+`postgres` storage driver.
+
+### Security
+
+- The page signs in on this computer through a one-time link: `browser-foreman open` (or `--print`) makes it, and
+  the browser keeps a signed cookie for 30 days. Without it the page answers `401` and no longer hands its token to
+  any local page that asks.
+- Pictures (favicons, snapshots) need a sign-in or the token.
+- Only this computer may ask to pair an extension. In accounts mode, path sources may only be added from this
+  computer.
+- An extension asked to connect to an address it has not seen before shows `?` on its icon and asks in its popup
+  first (extension 0.1.9).
+- Webhooks check every address they connect to, not only the one typed, never follow redirects (a `3xx` is a failed
+  delivery), and wait at most five minutes between attempts. `webhook.created` carries the id only.
+- Page snapshots and blocked-page renders reach the web through a local proxy that refuses private addresses, with
+  QUIC and WebRTC leaks closed.
+- `server.tls_cert` and `server.tls_key` (`BROFO_SERVER_TLS_CERT`, `BROFO_SERVER_TLS_KEY`) serve https directly;
+  `server.trusted_proxy` names the TLS proxy whose `X-Forwarded-*` headers are believed. A clear-text warning shows
+  otherwise in accounts mode.
+- Sign-in lockouts count per name and address and per address. Request read and idle timeouts are set.
+- `ai.openai_url` is marked risky in Settings. MCP escapes `/` inside a path segment.
 
 ### Fixed
 
@@ -69,39 +73,6 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
   export back to Firefox put its toolbar and Other Bookmarks inside the menu. Exporting such a toolbar marks it too.
 - A reload right after an edit shows the saved tree: the page reloads once when it was rendered before the save made
   as it closed had landed.
-
-### Changed
-
-- `anthropic-sdk-go` v2.15.0. CI's go job sets up Node, which `make build` needs; the installation page says so.
-
-## [0.3.0] - 2026-11-25
-
-A security, reliability and hygiene pass over the whole project (the server, the web page, the extension, the tests,
-CI and the release), with two-way sync between a browser and its workspace, *Save this page* in the extension and a
-`postgres` storage driver.
-
-### Security
-
-- The page signs in on this computer through a one-time link: `browser-foreman open` (or `--print`) makes it, and
-  the browser keeps a signed cookie for 30 days. Without it the page answers `401` and no longer hands its token to
-  any local page that asks.
-- Pictures (favicons, snapshots) need a sign-in or the token.
-- Only this computer may ask to pair an extension. In accounts mode, path sources may only be added from this
-  computer.
-- An extension asked to connect to an address it has not seen before shows `?` on its icon and asks in its popup
-  first (extension 0.1.9).
-- Webhooks check every address they connect to, not only the one typed, never follow redirects (a `3xx` is a failed
-  delivery), and wait at most five minutes between attempts. `webhook.created` carries the id only.
-- Page snapshots and blocked-page renders reach the web through a local proxy that refuses private addresses, with
-  QUIC and WebRTC leaks closed.
-- `server.tls_cert` and `server.tls_key` (`BROFO_SERVER_TLS_CERT`, `BROFO_SERVER_TLS_KEY`) serve https directly;
-  `server.trusted_proxy` names the TLS proxy whose `X-Forwarded-*` headers are believed. A clear-text warning shows
-  otherwise in accounts mode.
-- Sign-in lockouts count per name and address and per address. Request read and idle timeouts are set.
-- `ai.openai_url` is marked risky in Settings. MCP escapes `/` inside a path segment.
-
-### Fixed
-
 - Blank page snapshots are taken again with a longer wait and never kept; blank ones kept already are taken again.
 - An undo made right after an edit no longer loses the edit.
 - A Chrome or Edge HTML export's loose top-level bookmarks are filed under *Other bookmarks*.
@@ -130,6 +101,8 @@ CI and the release), with two-way sync between a browser and its workspace, *Sav
 
 ### Changed
 
+- The browser extension is version 0.1.11, with the two-way sync and the write-back fixes above.
+- `anthropic-sdk-go` v2.15.0. CI's go job sets up Node, which `make build` needs; the installation page says so.
 - `make check` and CI run vet for macOS, Linux, Windows and FreeBSD, a `go.mod` tidiness check, govulncheck and the
   tests under the race detector. CI skips superseded runs, caches on `src/go.sum` and builds the extension.
 - Tests make their credentials when they run, and a test fails on one written down. `npm run test:web` runs every
@@ -142,6 +115,25 @@ CI and the release), with two-way sync between a browser and its workspace, *Sav
 
 ### Added
 
+- The page saves only what changed: `PATCH /api/v1/workspaces/{id}/tree` takes the changed nodes since the head in
+  `If-Match`, and the server rebuilds and records the tree as a whole-tree save would. One edit in a 4,000-bookmark
+  workspace sent about 31 KB instead of 596 KB, small enough to go out as the tab closes. A page left as it loaded
+  sends nothing, and leaving a page after an edit no longer sends a save that changes nothing.
+- The MCP server has a `redo` tool, the partner of `undo`; a folder-scoped client cannot use it.
+- `server.hosts`: in accounts mode, the names the server answers to; any other Host is refused, which closes DNS
+  rebinding there too. Empty (the default) answers any name, as before.
+- The link re-check card says which outside services a run asks (GitHub, through `gh`, and the Stack Exchange API).
+  History entries with no recorded author read "not recorded"; write-back's own entries are recorded as write-back.
+- Each history entry records who made it (`by`): the user, the API token's name when one was used, "via MCP" for the
+  assistant, and `cli` or `ai` for those. The history view shows it, with counts of the changes kept, undone, redone
+  and gone back.
+- `browser-foreman mcp register|unregister|status` and Settings › Assistants register the MCP server with Claude: a
+  project folder's `.mcp.json`, Claude Code for every folder, or the Claude desktop app. Each file is backed up first.
+- `writeback.enabled` (on by default) switches off every write into a browser; `apply` and the API then refuse.
+- A restore saves everything first, to `backups/before-restore-<time>.json.gz` in the state folder, and the page asks
+  you to type "restore" before it starts.
+- A Chrome export carries Chromium's own checksum, so Chrome loads it as a profile's Bookmarks file.
+- Turning `mcp.writes` on or off reaches a running MCP server within seconds, without a restart.
 - Two-way sync: the extension's *Keep this browser and that workspace in sync* carries changes both ways
   (`POST /api/v1/extension/sync`, `.../sync/adopt`). Where both sides changed one bookmark, the later change wins; what
   the browser removes goes to the workspace's Trash; notes, ratings and tags stay with the workspace.
