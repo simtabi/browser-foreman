@@ -41,6 +41,9 @@ To open it again later, or in another browser:
 browser-foreman open
 ```
 
+On a Mac, [Browser Foreman.app](installation.md#the-mac-app) does both: it starts the server in the background when it
+is not running, then opens the page.
+
 Check it answers:
 
 ```bash

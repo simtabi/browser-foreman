@@ -69,7 +69,7 @@ The hosted site at <https://opensource.simtabi.com/documentation/simtabi/browser
 
 ### Guides
 
-- [Installation](docs/installation.md) — building from source, the universal macOS binary, every target
+- [Installation](docs/installation.md) — building from source, the universal macOS binary, the Mac app, every target
 - [Getting started](docs/getting-started.md) — first run, configuration, the API and events
 - [Configuration](docs/configuration.md) — `~/.config/browser-foreman/{.env,*.json}`, every key and variable
 - [Architecture](docs/architecture.md) — how the pieces fit, and why Go

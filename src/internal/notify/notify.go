@@ -103,12 +103,15 @@ var (
 
 // Icon is the page's logo mark (a white bookmark on a blue rounded square) as a 1024px PNG.
 func Icon() []byte {
-	iconOnce.Do(func() {
-		var b bytes.Buffer
-		_ = png.Encode(&b, drawMark(1024))
-		iconPNG = b.Bytes()
-	})
+	iconOnce.Do(func() { iconPNG = IconPNG(1024) })
 	return iconPNG
+}
+
+// IconPNG is the logo mark drawn at size by size pixels, as a PNG: the Mac app's icon holds one per size macOS asks for.
+func IconPNG(size int) []byte {
+	var b bytes.Buffer
+	_ = png.Encode(&b, drawMark(size))
+	return b.Bytes()
 }
 
 // The mark in the favicon's 64-unit coordinates (web/src/template.html): a 64x64 square with corners of 14, and the

@@ -14,8 +14,13 @@ GOVULNCHECK_VERSION := v1.10.0
 # vet compiles for each of these too: the build-tagged files for other systems are otherwise first compiled when a
 # release tag is built, where a mistake burns the tag.
 VET_OSES := darwin linux windows freebsd
+# The Mac app (make app, and make cross on a Mac): the universal binary wrapped by `browser-foreman app bundle`, then
+# signed ad hoc so it opens on this Mac. A guard in internal/version keeps build/ to these names.
+APP       := build/macos/Browser Foreman.app
+LIPO      = lipo -create -output build/macos/$(BINARY)_macos_universal build/macos/$(BINARY)_macos_arm64 build/macos/$(BINARY)_macos_amd64
+APPBUNDLE = build/macos/$(BINARY)_macos_universal app bundle --binary build/macos/$(BINARY)_macos_universal --out "$(APP)" --version $(VERSION) && codesign --force --deep --sign - "$(APP)"
 
-.PHONY: help build test vet fmt lint tidy vuln notices testdb-up testdb-down universal cross web check screenshots
+.PHONY: help build test vet fmt lint tidy vuln notices testdb-up testdb-down universal app cross web check screenshots
 help:  ## list targets
 	@grep -E '^[a-z-]+:.*##' Makefile | sed 's/:.*## /\t/'
 
@@ -64,16 +69,20 @@ universal: web  ## one macOS binary for Apple silicon and Intel: build/macos/bro
 	mkdir -p build/macos
 	CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go -C src build -trimpath -ldflags '$(LDFLAGS)' -o ../build/macos/$(BINARY)_macos_arm64 ./cmd/$(BINARY)
 	CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go -C src build -trimpath -ldflags '$(LDFLAGS)' -o ../build/macos/$(BINARY)_macos_amd64 ./cmd/$(BINARY)
-	lipo -create -output build/macos/$(BINARY)_macos_universal build/macos/$(BINARY)_macos_arm64 build/macos/$(BINARY)_macos_amd64
+	$(LIPO)
 
-cross: web  ## every target in build/targets.txt, then build/checksums.txt
+app: universal  ## macOS: build/macos/Browser Foreman.app, which opens the page from Finder or the Dock (signed for this Mac)
+	$(APPBUNDLE)
+
+cross: web  ## every target in build/targets.txt; on a Mac also the universal binary and the app; then build/checksums.txt
 	@while read os arch; do \
 	  case "$$os" in ''|\#*) continue;; esac; \
 	  dir=$$(echo $$os | sed 's/darwin/macos/'); ext=; [ "$$os" = windows ] && ext=.exe; \
 	  mkdir -p build/$$dir; \
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go -C src build -trimpath -ldflags '$(LDFLAGS)' -o ../build/$$dir/$(BINARY)_$${dir}_$$arch$$ext ./cmd/$(BINARY) || exit 1; \
 	done < build/targets.txt
-	cd build && find . -mindepth 2 -type f | sed 's|^\./||' | sort | xargs shasum -a 256 > checksums.txt
+	@if [ "$$(go env GOHOSTOS)" = darwin ]; then $(LIPO) && $(APPBUNDLE); fi
+	cd build && find . -mindepth 2 -type f -not -path '*.app/*' | sed 's|^\./||' | sort | xargs shasum -a 256 > checksums.txt
 
 web:  ## build the web interface (TypeScript) and stage it for embedding in the binary
 	cd web && npm install --no-audit --no-fund && npm run build:web
