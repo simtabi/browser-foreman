@@ -43,7 +43,7 @@ func newServer(t *testing.T, token string) *Server {
 		Dispatch: &webhooks.Dispatcher{Store: st, Client: http.DefaultClient, Attempts: 1, Backoff: time.Millisecond, Now: time.Now}}
 	// Registered after the temporary folders, so it runs before they are removed: a link check's follow-up lookups
 	// (a scheduled re-check's too) may still be writing to the store when the test returns.
-	t.Cleanup(s.waitChecks)
+	t.Cleanup(s.WaitChecks)
 	return s
 }
 

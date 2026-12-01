@@ -63,6 +63,8 @@ func serveLive(t *testing.T, o Options, inProcess bool, client string) (*mcp.Cli
 		Checker: linkcheck.New(5 * time.Second), Browsers: bs, Tabs: &tabs.Service{Data: data, Browsers: bs, Now: time.Now},
 		Limit:    auth.NewLimiter(5, 15*time.Minute, 15*time.Minute),
 		Dispatch: &webhooks.Dispatcher{Store: hooks, Client: http.DefaultClient, Attempts: 1, Backoff: time.Millisecond, Now: time.Now}}
+	// Before the store's folder is removed: a refresh_links call leaves a link check writing to it.
+	t.Cleanup(s.WaitChecks)
 	a := InProcess(s.Handler(), "127.0.0.1:8765", token)
 	if !inProcess {
 		ts := httptest.NewServer(s.Handler())
