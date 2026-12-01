@@ -17,6 +17,11 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 - A test that fails when `build/` holds anything but its layout: `targets.txt`, `checksums.txt`, a folder per system
   with its binaries, and the app in `macos/`.
 
+### Fixed
+
+- A local build (`make build`, `make cross`) is named by its release tag, `v0.3.0-…`; it was named `src/v0.3.0-…`
+  after the Go module's tag on the same commit.
+
 ## [0.3.0] - 2026-12-01
 
 A security, reliability and hygiene pass over the whole project (the server, the web page, the extension, the tests,

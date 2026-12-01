@@ -2,7 +2,8 @@
 # Binaries land in build/<os>/ with self-describing names; nothing else is written to build/.
 BINARY  := browser-foreman
 PKG     := github.com/simtabi/browser-foreman/src
-VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo 0.1.0-dev)
+# Only the release tags (v0.3.0): the Go module's src/v0.3.0 sits on the same commit and would name the build src/….
+VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo 0.1.0-dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo none)
 DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 LDFLAGS := -s -w -X $(PKG)/internal/version.Version=$(VERSION) -X $(PKG)/internal/version.Commit=$(COMMIT) -X $(PKG)/internal/version.Date=$(DATE)

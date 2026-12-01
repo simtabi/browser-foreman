@@ -86,3 +86,19 @@ func TestTheBuildGuardCanFail(t *testing.T) {
 		}
 	}
 }
+
+// A local build is named by the release tags only: the Go module's src/vX.Y.Z tag sits on the same commit, and
+// `git describe --tags` alone named builds "src/v0.3.0-1-g…".
+func TestLocalBuildsAreNamedByReleaseTags(t *testing.T) {
+	mk, err := os.ReadFile(filepath.Join("..", "..", "..", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^VERSION \?= \$\(shell git describe (.*)\)$`).FindSubmatch(mk)
+	if m == nil {
+		t.Fatal("no VERSION ?= $(shell git describe …) line in the Makefile")
+	}
+	if !regexp.MustCompile(`--match 'v\[0-9\]\*'`).Match(m[1]) {
+		t.Fatalf("VERSION's git describe does not keep to v* tags: %s", m[1])
+	}
+}
