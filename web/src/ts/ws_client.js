@@ -1,3 +1,6 @@
+// @deprecated since v0.4.0; removal no earlier than v0.5.0, and only on the owner's word. This is the Python tool's
+// page client. On the Go server's page window.BM_WS.v1 is set (v1-boot.ts), so it returns on its first line and does
+// nothing; v1-boot.ts and v1-ui.ts do this work there. It stays bundled (main.ts) and working until it is removed.
 // Workspaces in the preview page. src/server/serve.py embeds window.BM_WS (this workspace's id, state, head and the run's
 // token) and loads this file before the page's own script, which then reads and writes its edits through BM_WS
 // (see `store` in preview_template.html) instead of localStorage. Every change is saved to the workspace's history on

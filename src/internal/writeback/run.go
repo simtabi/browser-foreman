@@ -31,7 +31,8 @@ func load(ctx context.Context, s store.Store, id string) (store.Tree, error) {
 	return t, err
 }
 
-// Save commits t as the newest state of workspace id, made (named name) when missing: one history entry.
+// Save commits t as the newest state of workspace id, made (named name) when missing: one history entry, recorded
+// as made by "write-back".
 func Save(ctx context.Context, s store.Store, id, name, op, summary string, t store.Tree, now time.Time) (store.Entry, error) {
 	x, err := s.Workspace(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
@@ -40,7 +41,7 @@ func Save(ctx context.Context, s store.Store, id, name, op, summary string, t st
 	if err != nil {
 		return store.Entry{}, err
 	}
-	return s.Commit(ctx, x.ID, x.Head, store.Change{Op: op, Summary: summary, Tree: t}, now)
+	return s.Commit(ctx, x.ID, x.Head, store.Change{Op: op, Summary: summary, Tree: t, By: "write-back"}, now)
 }
 
 // planAgainst plans the job against theirs.
@@ -130,8 +131,8 @@ func ApplyFile(ctx context.Context, s store.Store, j Job, path string, o FileOpt
 	if err != nil {
 		return Applied{}, err
 	}
-	kept := path + ".before-browser-foreman-" + now.UTC().Format("20060102-150405")
-	if err := chromefile.Replace(path, data, kept); err != nil {
+	kept, err := chromefile.Replace(path, data, path+".before-browser-foreman-"+now.UTC().Format("20060102-150405"))
+	if err != nil {
 		return Applied{}, err
 	}
 	again, err := PlanFile(ctx, s, Job{Workspace: j.Workspace, Base: j.Base, Mode: j.Mode}, path)
@@ -180,6 +181,10 @@ func ReadFile(path string) (store.Tree, error) {
 
 // PlanWorkspace plans the job against a workspace the browser's extension read (its ids are "ext-" and the
 // browser's own), for the extension to write.
+//
+// Deprecated: nothing calls it (measured 2026-11-30 with grep over src/ and docs/: its own definition only). The
+// CLI loads the stored read itself, since it also needs that tree, and calls PlanTree. It still works, unchanged;
+// the earliest release that may remove it is v0.4.0.
 func PlanWorkspace(ctx context.Context, s store.Store, j Job, theirsWS string) (store.Tree, Report, error) {
 	theirs, err := load(ctx, s, theirsWS)
 	if err != nil {

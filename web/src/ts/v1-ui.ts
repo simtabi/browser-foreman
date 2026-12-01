@@ -10,12 +10,14 @@ import { DataTable, avatar, by, nameCell } from "./datatable";
 import { RangePicker } from "./rangepick";
 import { lookPicker, wsBadge } from "./wslook";
 import { busy } from "./busy";
+import { progress } from "./history-progress";
+import { isWeb } from "./tabs";
 import { bridgeStale, extensionConnect, extensionHello, type ExtensionHello } from "./bridge";
 import { type DGroup, startsTicked, trashOps } from "./dupes";
 import { version as EXT_VERSION } from "../../package.json";  // the extension's manifest takes the same version
 
 interface Info { id: string; name: string; head: number; notes?: string; locked?: boolean; archived?: boolean; deleted?: string; bookmarks?: number; color?: string; icon?: string }
-interface Entry { seq: number; at: string; op: string; summary: string }
+interface Entry { seq: number; at: string; op: string; summary: string; by?: string; undid?: number; redone?: number }
 interface V1 {
   v1: true; id: string; locked: boolean; workspace: Info; workspaces: Info[];
   call<T>(method: string, path: string, body?: unknown): Promise<T>;
@@ -41,10 +43,10 @@ function install(W: V1): void {
   /** A dialog: its title carries an icon, as every dialog in the page does (template.html). */
   function modal(id: string, title: string, size: "lg" | "xl" = "lg", ic = ""): { body: HTMLElement; foot: HTMLElement; dock: HTMLElement } {
     document.getElementById(id)?.remove();
-    const m = el("div", "modal modal-blur"); m.id = id; m.tabIndex = -1; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", title);
+    const m = el("div", "modal modal-blur"); m.id = id; m.tabIndex = -1; m.setAttribute("role", "dialog"); m.setAttribute("aria-label", title); m.setAttribute("aria-modal", "true");
     const dlg = el("div", `modal-dialog modal-dialog-top modal-dialog-scrollable modal-${size}`), box = el("div", "modal-content");
     const head = el("div", "modal-header"), close = el("button", "btn-close");
-    close.type = "button"; close.setAttribute("aria-label", "Close"); close.onclick = () => hideModal("#" + id);
+    close.type = "button"; close.setAttribute("aria-label", "Close"); close.dataset.close = ""; close.onclick = () => hideModal("#" + id);
     const h = el("h5", "modal-title"); if (ic) h.append(icon(ic, "me-2")); h.append(title);
     head.append(h, close);
     // dock: a strip between the scrolling body and the footer buttons, for a list's pager, so it is always in view.
@@ -70,7 +72,7 @@ function install(W: V1): void {
     const head = W.workspace.head;
     const table = new DataTable<Entry>({
       noun: "changes", size: 25, sizes: [25, 50, 100], placeholder: "Search changes…",
-      search: (e, q) => e.summary.toLowerCase().includes(q) || e.op.includes(q),
+      search: (e, q) => e.summary.toLowerCase().includes(q) || e.op.includes(q) || (e.by ?? "").toLowerCase().includes(q),
       empty: { title: "No changes yet", text: "Every change made here is kept, and any of them can be gone back to.", icon: "ti-history" },
       columns: [
         { label: "#", cls: "w-1 text-secondary", sort: by(e => e.seq), cell: e => String(e.seq) },
@@ -79,6 +81,12 @@ function install(W: V1): void {
           d.append(t); if (e.seq === head) d.append(el("span", "badge bg-primary-lt", "now")); return d;
         } },
         { label: "Kind", cls: "d-none d-md-table-cell", sort: by(e => e.op), cell: e => { const [label, cls] = OPS[e.op] ?? [e.op, "bg-secondary-lt"]; return el("span", `badge ${cls}`, label); } },
+        { label: "By", cls: "d-none d-lg-table-cell", sort: by(e => e.by ?? ""), cell: e => {
+          if (e.by) return el("span", "text-secondary", e.by);
+          const s = el("span", "text-secondary fst-italic", "not recorded");
+          s.title = "Made before 30 Nov 2026, when history entries began to say who made them";
+          return s;
+        } },
         { label: "When", cls: "d-none d-sm-table-cell", sort: by(e => Date.parse(e.at)), cell: e => el("span", "text-secondary", fmtDate(Date.parse(e.at) / 1000)) },
       ],
       primary: e => e.seq < head && !W.locked ? { label: "Go back here", icon: "ti-arrow-back-up", fn: async () => {
@@ -93,7 +101,11 @@ function install(W: V1): void {
     // Opens at once with placeholder rows; the history fills them in when it arrives.
     table.loading("Loading every change in this workspace…");
     showModal("#v1History");
-    try { table.rows([...(await W.call<{ history: Entry[] }>("GET", ws("/history"))).history].reverse()); }
+    try {
+      const all = (await W.call<{ history: Entry[] }>("GET", ws("/history"))).history;
+      note.append(el("div", "text-secondary small mt-1", progress(all, head)));
+      table.rows([...all].reverse());
+    }
     catch (e) { table.rows([]); fail(e); }
   }
 
@@ -416,7 +428,7 @@ function install(W: V1): void {
       pick: { key: r => r.url, disabled: r => !!r.bookmarked, onPick: () => paintSave() },
       columns: [
         { label: "Page", cls: "text-wrap", sort: by(r => r.title || r.url), cell: r => {
-          const a = el("a", "text-reset", r.title || r.url); a.href = r.url; a.target = "_blank"; a.rel = "noopener noreferrer";
+          const a = el("a", "text-reset", r.title || r.url); if (isWeb(r.url)) { a.href = r.url; a.target = "_blank"; a.rel = "noopener noreferrer"; }
           const t = el("span"); t.append(a);
           if (r.bookmarked) { const b = el("span", "badge bg-green-lt ms-2"); b.append(icon("ti-bookmark", "me-1"), "bookmarked"); t.append(b); }
           return nameCell(t, r.url);
@@ -477,6 +489,7 @@ function install(W: V1): void {
   async function duplicatesCsv(): Promise<void> {
     try {
       const r = await fetch(`api/v1/${ws("/duplicates.csv")}`, { headers: W.headers() });
+      if (r.status === 404) return toast("No copies were merged away in this workspace, so there is no list to download.", "info");
       if (!r.ok) throw new Error(`the server answered ${r.status}`);
       const a = el("a"); a.href = URL.createObjectURL(await r.blob()); a.download = `${W.id}-duplicates.csv`;
       document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
@@ -679,7 +692,11 @@ function install(W: V1): void {
       let list: Waiting[];
       learnCopy(await extensionHello());
       try { list = (await W.call<{ requests: Waiting[] }>("GET", "extension/requests")).requests; }
-      catch { watching = false; clearInterval(timer); return; }  // not the owner (or the server is gone): stop asking
+      catch (e) {
+        // Not the owner: stop asking. Anything else (the server restarting, a dropped connection) is tried next tick.
+        if (/owner role|sign in/i.test(String((e as Error)?.message))) { watching = false; clearInterval(timer); }
+        return;
+      }
       const q = list.find(x => !answered.has(x.id) && approvableHere(x)); if (!q) return; // strict: only this browser's own
       answered.add(q.id); asking = true;
       try { await answerRequest(q); } finally { asking = false; }
@@ -1009,8 +1026,15 @@ function install(W: V1): void {
     foot.append(close, make);
     list.append(el("div", "text-secondary small py-2", "Asking which browsers are connected…"));
     showModal("#v1Extensions"); await load();
-    // While the dialog is open, a browser being set up or asking to connect shows up by itself.
-    const refresh = setInterval(() => { if (!document.getElementById("v1Extensions")?.classList.contains("show")) clearInterval(refresh); else void load(); }, 3000);
+    // While this dialog is open, a browser being set up or asking to connect shows up by itself. The timer belongs to
+    // this dialog: reopened, the old one is gone and its timer stops, instead of refreshing beside the new one's.
+    const me = document.getElementById("v1Extensions");
+    let refreshing = false;
+    const refresh = setInterval(() => {
+      if (!me?.isConnected || !me.classList.contains("show")) { clearInterval(refresh); return; }
+      if (refreshing) return; // the last refresh is still answering
+      refreshing = true; void load().finally(() => { refreshing = false; });
+    }, 3000);
   }
 
   function menu(): HTMLElement {
@@ -1055,6 +1079,71 @@ function install(W: V1): void {
     return root;
   }
 
+  // MCP access: where Claude can start Browser Foreman's MCP server (a project's .mcp.json, Claude Code for every
+  // folder, the Claude desktop app), and what the server lets it do. GET/POST api/v1/mcp/clients (mcpclients).
+  type Place = { target: string; registered: boolean; writes: boolean; current: boolean; where: string; error?: string };
+  type Access = { places: Place[]; program: string; enabled: boolean; writes: boolean };
+  const PLACE: Record<string, [string, string]> = {
+    folder: ["Claude Code in one project", "That folder's .mcp.json: sessions started there offer it, approved once."],
+    code: ["Claude Code, every folder", "Your Claude Code settings (claude mcp, user scope)."],
+    desktop: ["Claude desktop chats", "The desktop app's configuration. Restart the app after a change."],
+  };
+  async function mcpAccess(dir = localStorage.getItem("bf-mcp-dir") ?? ""): Promise<void> {
+    const { body, foot } = modal("wsMcp", "MCP access (Claude)", "lg", "ti-plug-connected");
+    body.append(el("div", "text-secondary", "Loading…"));
+    showModal("#wsMcp");
+    let a: Access;
+    try { a = await W.call<Access>("GET", "mcp/clients" + (dir ? "?dir=" + encodeURIComponent(dir) : "")); }
+    catch (e) { body.replaceChildren(el("div", "text-danger", e instanceof Error ? e.message : String(e))); return; }
+    const intro = el("p", "text-secondary", "Claude can search your bookmarks, read folders and their history, and read saved tabs through Browser Foreman's MCP server. It runs on this computer and sends nothing anywhere.");
+    const off = !a.enabled ? el("div", "alert alert-warning", "MCP is off in Settings (mcp.enabled): a registered Claude will find it refuses to start until it is turned on.") : null;
+    const writes = el("div", "small text-secondary mb-3", a.writes
+      ? "Changes are on (mcp.writes): Claude may move, rename and trash bookmarks; every change is in the History, where Undo takes it back."
+      : "Changes are off (mcp.writes): Claude can only read. Turn them on in Settings, or register one place with changes allowed below.");
+    const folder = el("input", "form-control form-control-sm") as HTMLInputElement;
+    folder.placeholder = "/full/path/to/a/project"; folder.value = dir;
+    const allow = el("input", "form-check-input") as HTMLInputElement; allow.type = "checkbox";
+    const list = el("div", "list-group list-group-flush mb-3");
+    for (const p of a.places) {
+      const [label, hint] = PLACE[p.target] ?? [p.target, ""];
+      const state = p.error ? p.error : !p.registered ? "not registered" : !p.current ? "registered for another copy of Browser Foreman" : p.writes ? "registered, changes always allowed" : "registered";
+      const row = el("div", "list-group-item d-flex align-items-center gap-3");
+      row.append(icon(p.registered && p.current ? "ti-circle-check text-green" : "ti-circle-dashed text-secondary"));
+      const txt = el("div", "flex-fill min-w-0");
+      txt.append(el("div", "", label), el("div", "small text-secondary text-truncate", `${state} · ${p.target === "folder" && !dir ? "choose the folder below" : p.where || hint}`));
+      row.append(txt);
+      const act = (action: "register" | "unregister") => async (): Promise<void> => {
+        if (p.target === "folder" && !folder.value.trim()) return toast("Type the project folder's full path first.", "warning");
+        if (!(await askConfirm({ title: `${action === "register" ? "Register with" : "Remove from"} ${label}?`, ok: action === "register" ? "Register" : "Remove", danger: action !== "register",
+          body: `This changes ${p.target === "code" ? "Claude Code's user settings, through the claude command" : (p.target === "folder" ? folder.value.trim() + "/.mcp.json" : p.where)}, touching only the "bookmarks" entry; a file is copied beside itself first.` + (action === "register" && allow.checked ? " Changes will be allowed whatever mcp.writes says." : "") }))) return void mcpAccess(folder.value.trim());
+        try {
+          const d = folder.value.trim();
+          if (d) localStorage.setItem("bf-mcp-dir", d);
+          const r = await W.call<{ result: string }>("POST", "mcp/clients", { target: p.target, action, writes: allow.checked, dir: d || undefined });
+          toast(`${label}: ${r.result}`, "success", "MCP access");
+        } catch (e) { fail(e); }
+        void mcpAccess(folder.value.trim());
+      };
+      const b = el("button", `btn btn-sm ${p.registered ? "btn-ghost-danger" : "btn-primary"}`, p.registered && p.current ? "Remove" : "Register");
+      b.type = "button"; b.onclick = act(p.registered && p.current ? "unregister" : "register");
+      row.append(b);
+      list.append(row);
+    }
+    const folderRow = el("div", "mb-3");
+    const fl = el("label", "form-label", "Project folder (for .mcp.json)");
+    const look = el("button", "btn btn-sm mt-2", "Check this folder"); look.type = "button"; look.onclick = () => void mcpAccess(folder.value.trim());
+    folderRow.append(fl, folder, look);
+    const allowRow = el("label", "form-check");
+    allowRow.append(allow, el("span", "form-check-label", "Register with changes allowed (BROFO_MCP_WRITES=1)"));
+    const cmd = el("div", "small text-secondary mt-3");
+    cmd.append("From a terminal: ", el("code", "", "browser-foreman mcp status"), " · ", el("code", "", "browser-foreman mcp register --target all"));
+    const parts: HTMLElement[] = [intro, writes, list, folderRow, allowRow, cmd];
+    if (off) parts.splice(1, 0, off);
+    body.replaceChildren(...parts);
+    const close = el("button", "btn", "Close"); close.type = "button"; close.onclick = () => hideModal("#wsMcp");
+    foot.replaceChildren(close);
+  }
+
   async function backup(): Promise<void> {
     try {
       const r = await fetch("api/v1/backup", { headers: W.headers() });
@@ -1069,13 +1158,15 @@ function install(W: V1): void {
     const input = el("input"); input.type = "file"; input.accept = ".gz,.json,application/gzip,application/json";
     input.onchange = async () => {
       const f = input.files?.[0]; if (!f) return;
-      if (!(await askConfirm({ title: `Restore ${f.name}?`, ok: "Restore", danger: false,
-        body: "Its workspaces are added beside yours; nothing you have is replaced. A workspace whose name is taken comes back under a new one." }))) return;
+      const typed = await askText({ title: `Restore ${f.name}?`, label: "Type restore to go ahead", ok: "Restore",
+        hint: "Its workspaces are added beside yours; nothing you have is replaced, and a workspace whose name is taken comes back under a new one. Everything is backed up first." });
+      if (typed === null) return;
+      if (typed.trim().toLowerCase() !== "restore") { toast("Nothing was restored: type restore to go ahead.", "warning", "Not restored"); return; }
       try {
         const r = await fetch("api/v1/restore", { method: "POST", headers: W.headers(), body: f });
-        const j = await r.json().catch(() => ({})) as { error?: string; workspaces?: Record<string, string> };
+        const j = await r.json().catch(() => ({})) as { error?: string; workspaces?: Record<string, string>; backup?: string };
         if (!r.ok) throw new Error(j.error ?? `the server answered ${r.status}`);
-        toast(`${Object.keys(j.workspaces ?? {}).length} workspace(s) restored. Workspaces… lists them.`, "success", "Restored");
+        toast(`${Object.keys(j.workspaces ?? {}).length} workspace(s) restored. Workspaces… lists them.${j.backup ? ` What you had before is saved in ${j.backup}.` : ""}`, "success", "Restored");
         setTimeout(() => location.reload(), 1200);
       } catch (e) { fail(e); }
     };
@@ -1177,7 +1268,7 @@ function install(W: V1): void {
 
   W.ui = {
     history, manage, importer, addFiles, addLinks, updateWs, browserHistory, resetWs, menu, download, toggleLock, backup, restore, extensions, writeBack, duplicatesCsv, findDuplicates, sortFolders,
-    rename, notes,
+    rename, notes, mcpAccess,
   };
   watchRequests();  // an extension asking to connect is answered from wherever the owner is in the page
   // The workspace switcher sits in the top bar beside the logo, so it is there in every view (Bookmarks, Open tabs,

@@ -29,8 +29,7 @@ func (s *SQLiteStore) SavePrefsDoc(ctx context.Context, doc []byte) error {
 func (s *JSONStore) prefsFile() string { return filepath.Join(s.root, "prefs.json") }
 
 func (s *JSONStore) PrefsDoc(context.Context) ([]byte, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	b, err := os.ReadFile(s.prefsFile())
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -39,7 +38,6 @@ func (s *JSONStore) PrefsDoc(context.Context) ([]byte, error) {
 }
 
 func (s *JSONStore) SavePrefsDoc(_ context.Context, doc []byte) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	return writeAtomic(s.prefsFile(), doc)
 }

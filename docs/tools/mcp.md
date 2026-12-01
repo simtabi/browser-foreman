@@ -26,14 +26,32 @@ It is off until you turn it on, and read-only until you turn writes on too:
 | Key | Variable | Default | What it does |
 |---|---|---|---|
 | `mcp.enabled` | `BROFO_MCP` | `false` | `browser-foreman mcp` refuses to start without it |
-| `mcp.writes` | `BROFO_MCP_WRITES` | `false` | adds the 13 tools that change bookmarks |
+| `mcp.writes` | `BROFO_MCP_WRITES` | `false` | adds the 13 tools that change bookmarks; a running assistant sees a change within a few seconds, with no restart |
 | `mcp.folders` | — | none | limits writes to what is inside these folders (`["Bookmarks Bar/Inbox"]`); none: anywhere |
 | `mcp.clients` | — | none | gives one client, by the name it reports, its own `writes` and `folders` in place of the two above |
 
 The token is `BROFO_TOKEN` when set, else in `local` mode the configured `BROFO_API_TOKEN`. In `accounts` mode make one
 with `browser-foreman token create` and pass it as `BROFO_TOKEN`; the assistant then has that person's role.
 
-Add it to Claude Code:
+## Register with Claude
+
+One command registers it in a project's `.mcp.json`, in Claude Code for every folder, and in the Claude desktop app, or
+in one of them with `--target folder`, `code` or `desktop`:
+
+```bash
+browser-foreman mcp register --target all --dir ~/path/to/a/project
+browser-foreman mcp status --dir ~/path/to/a/project
+browser-foreman mcp unregister --target desktop
+```
+
+- Only its own entry (`bookmarks`, or `--name`) is added, replaced or removed; everything else in a file stays, and the
+  file is copied to `<file>.bak-<time>` first. A file that is not valid JSON is left alone.
+- The entry starts this program by its full path. `status` says when an entry points at another copy of it, and
+  registering again points it here.
+- `--writes` registers it with `BROFO_MCP_WRITES=1`, so that assistant may change bookmarks whatever `mcp.writes` says.
+- Claude Code needs the `claude` command; the desktop app reads its file when it starts, so restart it afterwards.
+
+The page does the same in Settings › Assistants › MCP access (owner only). By hand, Claude Code takes:
 
 ```bash
 claude mcp add bookmarks -- browser-foreman mcp
@@ -56,13 +74,17 @@ An assistant can be held to part of your bookmarks, and each assistant to its ow
 ```
 
 Here every client reads, and only `claude-code` writes, only inside those two folders. A client is named by what it
-reports when it connects (`clientInfo.name`); one with no entry of its own gets `mcp.writes` and `mcp.folders`. Under
-a folder scope:
+reports when it connects (`clientInfo.name`); one with no entry of its own gets `mcp.writes` and `mcp.folders`. A folder
+is named by its path of titles joined with `/`; a `/` inside one title is written `%2F` (and `%` as `%25`), so a
+folder titled `Work/Notes` is `Work%2FNotes` and never counts as inside `Work`. The same form names a folder in every
+tool's `folder` and `to_folder`; a `%` not followed by `2F` or `25` is the character itself, so `100% Done` works as
+written. A path names every folder at it: two sibling folders both titled `Inbox` are both inside an `Inbox` scope.
+Under a folder scope:
 
 - a bookmark or folder can be changed only when it lies inside an allowed folder, and a write into a folder (moving,
   adding, saving tabs) only goes into an allowed folder or one inside it;
 - an allowed folder itself cannot be moved, renamed or trashed;
-- `undo`, `rollback` and `put_back` are refused, because each can change anything in the workspace.
+- `undo`, `redo`, `rollback` and `put_back` are refused, because each can change anything in the workspace.
 
 A refused write changes nothing and says which folder it tried and where to change the scope. The name a client
 reports is not proof of who it is: the scope keeps a well-meaning assistant to its part, and is no defence against a
@@ -98,6 +120,7 @@ program that lies about its name. Only programs you start reach the server, on s
 | `trash` | moves items to the workspace's Trash; needs `confirm: true` |
 | `put_back` | puts items back from the Trash, each where it came from |
 | `undo` | takes back the last change |
+| `redo` | puts back the last change `undo` took back |
 | `rollback` | makes an older history entry the newest; needs `confirm: true` |
 | `save_tabs_as_bookmarks` | saves links, or one window of a tab snapshot (`snapshot`, `browser`, `window`), as a new folder of bookmarks |
 | `refresh_links` | re-checks some bookmarks (`ids`), a folder's links or the workspace's, and waits up to two minutes for the counts |

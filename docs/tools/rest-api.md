@@ -46,12 +46,12 @@ role each needs in `x-role`); a test fails if a route and the document ever disa
 | `POST` | `/api/v1/webhooks/{id}/test` | owner | sends a `webhook.test` event now; `200` with the delivery record |
 | `GET` | `/api/v1/workspaces` | viewer | `200 {"workspaces": [{id, name, created, head, bookmarks, folders}]}` |
 | `GET` | `/api/v1/workspaces/{id}` | viewer | the workspace, its last entry, its tree and `can` (what undo and redo would act on); `?at=N` for the tree after entry N |
-| `GET` | `/api/v1/workspaces/{id}/history` | viewer | `200 {"history": [entries, oldest first]}` |
+| `GET` | `/api/v1/workspaces/{id}/history` | viewer | `200 {"history": [entries, oldest first]}`; each entry has `by`, who made it (a user, with the token's name when one was used, and "via MCP" for the assistant) |
 | `POST` | `/api/v1/workspaces` | editor | body `{id, name}`; `201`, or `409` if the id is taken |
 | `POST` | `/api/v1/workspaces/{id}/import` | editor | the body is a bookmarks file (Chrome JSON or exported HTML, up to 64 MiB); replaces the tree as one entry; `?name=` labels it |
 | `POST` | `/api/v1/workspaces/{id}/sources` | editor | merges files (the body, or multipart `file` parts, up to 20) and `?from=` another workspace into this one, as one entry; copies of a page go to the Trash as duplicates (a copy the Trash already holds as a duplicate of the same kept bookmark is not added again); `?separate=1` keeps each source's folders apart; answers `added`, `duplicates`, `already_in_trash`, `folders` |
 | `GET` | `/api/v1/workspaces/{id}/duplicates` | viewer | bookmarks that lead to the same page, in groups, each naming the one to keep ([Workspaces](workspaces.md#finding-duplicates)) |
-| `GET` | `/api/v1/workspaces/{id}/duplicates.csv` | viewer | every copy merged away, with the bookmark kept for it |
+| `GET` | `/api/v1/workspaces/{id}/duplicates.csv` | viewer | every copy merged away, with the bookmark kept for it; 404 when none was |
 | `POST` | `/api/v1/workspaces/{id}/sort` | editor | file the bookmarks into folders by `sort-rules.json`: the plan, or `{"apply": true}` to make the moves ([Sorting](sorting.md)) |
 | `GET` | `/api/v1/profiles` | owner | every browser profile's bookmarks file on this computer, with `readable` and `why` |
 | `GET` | `/api/v1/workspaces/{id}/sources` | viewer | where the workspace's bookmarks came from: files (a copy is kept), other workspaces, files on this computer |
@@ -65,6 +65,7 @@ role each needs in `x-role`); a test fails if a route and the document ever disa
 | `GET` | `/api/v1/workspaces/{id}/export` | viewer | a download: `?format=html` (default, every browser imports it) or `chrome`; `?at=N` for an earlier state |
 | `POST` | `/api/v1/workspaces/{id}/changes` | editor | body `{base?, ops: [...]}`: several changes as one entry, all or none |
 | `PUT` | `/api/v1/workspaces/{id}/tree` | editor | body `{root, trash?}`: the whole tree at once (the web interface saves this way); the server works out what changed, checks it by the same rules and publishes those events; an unchanged tree records nothing (`200`) |
+| `PATCH` | `/api/v1/workspaces/{id}/tree` | editor | only what changed since the head in `If-Match` (required): `{root, nodes: [records, children as ids], trash?, count}`; the server rebuilds the tree and records it as `PUT` would; `422` when the patch does not fit, then send the whole tree |
 | `POST` | `/api/v1/workspaces/{id}/nodes` | editor | body `{parent, index?, kind, title, url?, note?}`: add a bookmark or folder |
 | `PATCH` | `/api/v1/workspaces/{id}/nodes/{node}` | editor | body any of `{title, url, note}` |
 | `POST` | `/api/v1/workspaces/{id}/move` | editor | body `{ids, parent, index?}`; moved in the order given |
@@ -76,19 +77,19 @@ role each needs in `x-role`); a test fails if a route and the document ever disa
 | `POST` | `/api/v1/workspaces/{id}/redo` | editor | puts back the last undone change |
 | `GET` | `/api/v1/workspaces/{id}/links` | viewer | `200 {"links": {url: result}}`: what the last checks found for this workspace's links |
 | `POST` | `/api/v1/linkchecks` | editor | body `{workspace, nodes?}`: check the links (under `nodes`, or all) in the background; `202 {"job"}`, `409` while another runs. See [link checks](link-checks.md) |
-| `GET` | `/api/v1/linkchecks/{id}` | viewer | progress; `?results=1` adds every result so far |
-| `POST` | `/api/v1/linkchecks/{id}/pause`, `/resume`, `/cancel` | editor | `200`, or `409` when the check is not in a state to do that |
+| `GET` | `/api/v1/linkchecks/{id}` | viewer | progress; `?results=1` adds every result so far (with `&from=N`, only those after the first N, and `next` to ask from next time), and `previous`: for each link this run changed, its status before (`""` when never checked) |
+| `POST` | `/api/v1/linkchecks/{id}/pause`, `/api/v1/linkchecks/{id}/resume`, `/api/v1/linkchecks/{id}/cancel` | editor | `200`, or `409` when the check is not in a state to do that |
 | `PATCH` | `/api/v1/workspaces/{id}` | editor | body any of `{name, notes, locked, archived, color, icon}` (`color`: blue, azure, indigo, purple, pink, red, orange, yellow, lime, green, teal or cyan; `icon`: a Tabler icon name; `""` resets either); a locked workspace accepts only `{"locked": false}` and its colour and icon (`423` otherwise) |
 | `GET` | `/api/v1/webhooks/deliveries` | owner | the latest deliveries, newest first; `?subscription=`, `?limit=` (1–1000) |
 | `GET` | `/api/v1/backup` | owner | every workspace with its history, and the link results, as gzipped JSON; see [backup](backup.md) |
-| `POST` | `/api/v1/restore` | owner | the backup file as the body; adds, replaces nothing; `200 {"workspaces": {old: new}, "entries", "links"}` |
+| `POST` | `/api/v1/restore` | owner | the backup file as the body; adds, replaces nothing; saves everything first to `<state>/backups/before-restore-<time>.json.gz`; `200 {"workspaces": {old: new}, "entries", "links", "backup": path}` |
 | `GET` | `/api/v1/browsers`, `/api/v1/browsers/icon?name=` | viewer, none | installed browsers and the default; a browser's icon (public, so an `<img>` can load it; other sites cannot) |
 | `POST` | `/api/v1/open` | owner | open http(s) links in browsers; see [browsers and tabs](browsers-and-tabs.md) |
 | `GET`, `PUT` | `/api/v1/preferences` | viewer, owner | browsers, tab snapshots, re-checks, page snapshots (`snapshot_width`, `snapshot_height`, `snapshot_wait_seconds`, `snapshot_dir`; see [page snapshots](page-snapshots.md)) and workspace pools (`tabs_own`, `active_workspace`) |
 | `GET` | `/api/v1/workspaces/{id}/opened` | owner | when each bookmark was last opened and how often, from the browsers' own history; `no-store`, never kept. See [labels](labels.md) |
 | `POST` | `/api/v1/workspaces/{id}/open` | editor | records the workspace in use, so background tab snapshots go into its pool; see [workspaces](workspaces.md) |
 | `PUT` | `/api/v1/workspaces/{id}/tabs` | owner | body `{"own": true}` gives the workspace its own tab snapshots, `false` returns it to the shared ones; see [workspaces](workspaces.md) |
-| `GET` | `/api/v1/tabs` and the `/api/v1/tabs/…` routes | viewer to owner | open tabs, snapshots, timeline (`?days=` or `?from=`/`?to=`), `tabs/stored` counts, restore, close; `?workspace=` picks the workspace's pool; see [browsers and tabs](browsers-and-tabs.md) |
+| `GET` | `/api/v1/tabs` and the `/api/v1/tabs/…` routes | viewer to owner | open tabs, snapshots, timeline (`?days=` or `?from=`/`?to=`), `/api/v1/tabs/stored` counts, restore, close; `?workspace=` picks the workspace's pool; see [browsers and tabs](browsers-and-tabs.md) |
 | `GET` | `/api/v1/linkchecks` | viewer | the running check and earlier ones, with links newly broken and fixed |
 | `POST`, `GET` | `/api/v1/extension/…` | see [browser extension](browser-extension.md) | pairing, tabs and groups, bookmarks, commands |
 | `GET` | `/api/v1/history`, `/api/v1/history/access`; `POST` `/api/v1/history/access/open-settings` | owner | search the browsers' history, which profiles can be read, open Full Disk Access; see [browser history](browser-history.md) |
@@ -96,8 +97,12 @@ role each needs in `x-role`); a test fails if a route and the document ever disa
 | `POST` | `/api/v1/writeback/preview`, `/api/v1/writeback/apply` | owner | a workspace back into a browser profile, previewed first; see [write-back](write-back.md) |
 | `POST`, `GET` | `/api/v1/ai/jobs`, `/api/v1/ai/jobs/next`, `/api/v1/ai/jobs/{id}/results` | owner | tag suggestions and duplicate verdicts by a model; see [AI](ai.md) |
 | `GET` | `/api/v1/ai/models` | owner | `?provider=anthropic\|openai\|ollama`: the models that provider offers, for Settings to choose from; see [AI](ai.md#through-the-api) |
+| `POST` | `/api/v1/local/links` | owner | local mode: `{url, expires_in}`, a one-time link to the page that works once within two minutes; `browser-foreman open` asks for it |
+| `GET` | `/open/{code}` | the link | spends the code, signs the browser in (an `HttpOnly` cookie signed with the token, 30 days) and goes to the page; a used or old code answers `403` with how to open it |
 | `GET` | `/api/v1/settings` | owner | the configuration in force, without secrets |
 | `GET` | `/api/v1/settings/fields` | owner | every setting: `key`, `group`, `type`, `choices`, `value` (never a secret's), `set`, `source`, `editable` and why not, `risky`, `live`; plus `edit` (`safe` or `all`) and the config `folder`; see [editing from the page](../configuration.md#editing-from-the-page) |
+| `GET` | `/api/v1/mcp/clients` | owner | where this program's MCP server is registered with Claude: `places` (each `target` `folder`, `code` or `desktop`, with `registered`, `writes`, `current`, `where`), `program`, and `enabled`/`writes` from the configuration; `?dir=` names the project folder whose `.mcp.json` is meant; see [MCP](mcp.md#register-with-claude) |
+| `POST` | `/api/v1/mcp/clients` | owner | `{"target", "action": "register"\|"unregister", "writes", "dir"}`: adds, replaces or removes only the `bookmarks` entry, copying the file to `<file>.bak-<time>` first |
 | `PUT` | `/api/v1/settings` | owner, from this computer | `{values: {key: value}, confirm?}`: all or nothing; `403` for a setting the page may not change, `409` for a risky one without `confirm`; answers `result.changed`, `result.restart` (needs a restart) and `result.files` |
 | `POST` | `/api/v1/workspaces/{id}/rollback` | editor | body `{to}`: the state after entry `to` becomes the newest, as an entry you can undo |
 

@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/simtabi/browser-foreman/src/internal/chromefile"
 	"github.com/simtabi/browser-foreman/src/internal/store"
 )
 
@@ -30,7 +31,7 @@ func Netscape(w io.Writer, t store.Tree) error {
 			}
 			if c.Kind == store.KindFolder {
 				bar := ""
-				if depth == 1 && strings.EqualFold(c.Title, "Bookmarks Bar") {
+				if depth == 1 && (c.ID == store.BarFolderID || strings.EqualFold(c.Title, "Bookmarks Bar")) {
 					bar = ` PERSONAL_TOOLBAR_FOLDER="true"`
 				}
 				fmt.Fprintf(&b, "%s<DT><H3%s%s>%s</H3>\n", pad, added, bar, html.EscapeString(c.Title))
@@ -71,8 +72,8 @@ type chromeNode struct {
 }
 
 // Chrome writes the tree as Chrome's Bookmarks JSON. The top folders map to Chrome's three roots by name (Bookmarks
-// Bar, Other bookmarks, Mobile bookmarks); any other top folder goes inside Other bookmarks. Chrome recomputes the
-// checksum, so it is left empty. Notes have no place in this format and are not written.
+// Bar, Other bookmarks, Mobile bookmarks); any other top folder goes inside Other bookmarks. The checksum is Chromium's own
+// (chromefile.Checksum), so the file loads as a profile's Bookmarks file without Chrome treating it as damaged. Notes have no place in this format and are not written.
 func Chrome(w io.Writer, t store.Tree) error {
 	next := 0
 	id := func() string { next++; return strconv.Itoa(next) }
@@ -117,8 +118,20 @@ func Chrome(w io.Writer, t store.Tree) error {
 			roots["other"].Children = append(roots["other"].Children, conv(top))
 		}
 	}
+	raw, err := json.Marshal(roots)
+	if err != nil {
+		return err
+	}
+	var generic map[string]any
+	if err := json.Unmarshal(raw, &generic); err != nil {
+		return err
+	}
+	sum, err := chromefile.Checksum(generic)
+	if err != nil {
+		return err
+	}
 	enc := json.NewEncoder(w)
 	enc.SetIndent("", "   ")
 	enc.SetEscapeHTML(false)
-	return enc.Encode(map[string]any{"checksum": "", "roots": roots, "version": 1})
+	return enc.Encode(map[string]any{"checksum": sum, "roots": roots, "version": 1})
 }

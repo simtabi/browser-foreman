@@ -3,8 +3,11 @@
 // page already uses: the page's saves become PUT /api/v1/workspaces/{id}/tree, undo and redo go to the server.
 
 import { type Media, toPage, fromPage, linkFields, type V1Tree, type V1Link, type PageState } from "./v1";
+import { treePatch } from "./tree-delta";
 import { legacy } from "./v1-compat";
 import { watchRequests } from "./busy";
+import { markDone, markSending, waitPast } from "./save-mark";
+import { decide, drop, held, hold, keep, pending, release } from "./unsent";
 
 export interface WorkspaceInfo { id: string; name: string; head: number; notes?: string; locked?: boolean; archived?: boolean; color?: string; icon?: string }
 interface Boot {
@@ -42,10 +45,11 @@ if (boot) {
   // A save the server refused stays on screen until it is dealt with: a Tabler alert with what happened and what to
   // do, never a toast that times out over an unsaved edit.
   type Act = { label: string; run: () => void; primary?: boolean };
-  const banner = (title: string, text: string, kind: "danger" | "warning", acts: Act[] = []): void => {
-    document.getElementById("bfSaveBanner")?.remove();
+  // A banner about an edit kept from an earlier page has its own id, so the page's next save does not clear it.
+  const banner = (title: string, text: string, kind: "danger" | "warning", acts: Act[] = [], id = "bfSaveBanner"): void => {
+    document.getElementById(id)?.remove();
     const el = document.createElement("div");
-    el.id = "bfSaveBanner"; el.setAttribute("role", "alert");
+    el.id = id; el.setAttribute("role", "alert");
     el.className = `alert alert-${kind} alert-dismissible bg-surface shadow-lg mb-0 bf-save-banner`;
     const row = document.createElement("div"); row.className = "d-flex gap-3";
     const ic = document.createElement("i"); ic.className = `ti ${kind === "danger" ? "ti-alert-circle" : "ti-alert-triangle"} alert-icon fs-2`;
@@ -76,28 +80,127 @@ if (boot) {
     } catch (e) { banner("Not saved", String(e), "danger"); }
   };
 
-  let timer: ReturnType<typeof setTimeout> | undefined, sending: Promise<void> | null = null, dirty = false;
+  let timer: ReturnType<typeof setTimeout> | undefined, sending: Promise<void> | null = null, dirty = false, lastSent = "";
+  const id = boot.workspace.id;
+  // The tree the server holds at a head, as this page would send it: a save made on that head sends only what changed
+  // (tree-delta.ts, PATCH), and a page left as it loaded sends nothing at all.
+  let saved: { tree: V1Tree; head: number } = { tree: fromPage(state, urls, page, newId), head };
+  const loaded = JSON.stringify(saved.tree);
+  // What the save button area says: the page writes "Edited" as soon as an edit is made; this follows the save itself.
+  const status = (text: string): void => { const e = document.getElementById("edited"); if (e) e.textContent = text; };
   const send = async (): Promise<void> => {
     dirty = false;
-    const body = JSON.stringify(fromPage(state, urls, page, newId));
-    const r = await fetch(`${base}/tree`, { method: "PUT", headers: { ...headers(), "If-Match": `"${head}"` }, body, keepalive: body.length < 60_000 });
-    if (r.status === 412) return banner("Changed somewhere else", "Another window, the extension or the API changed these bookmarks after this page loaded, so your last edit was not saved yet.", "warning",
+    const full = fromPage(state, urls, page, newId), body = JSON.stringify(full);
+    if (body === (lastSent || loaded)) return; // nothing changed since the last save, or since the page loaded
+    keep(localStorage, id, head, body); // the edit survives the page closing before the server confirms it (unsent.ts)
+    markSending(sessionStorage, id, head); // cleared below once answered; left behind if the page closes first
+    status("Saving…");
+    const put = (): Promise<Response> => fetch(`${base}/tree`, { method: "PUT", headers: { ...headers(), "If-Match": `"${head}"` }, body, keepalive: body.length < 60_000 });
+    let r: Response;
+    const patch = saved.head === head ? JSON.stringify(treePatch(saved.tree, full)) : "";
+    if (patch && patch.length < body.length) {
+      r = await fetch(`${base}/tree`, { method: "PATCH", headers: { ...headers(), "If-Match": `"${head}"` }, body: patch, keepalive: patch.length < 60_000 });
+      if (r.status === 422) r = await put(); // the patch did not fit what the server holds: send the whole tree
+    } else r = await put();
+    markDone(sessionStorage, id);
+    if (r.status === 412) return status("Not saved: changed somewhere else"), banner("Changed somewhere else", "Another window, the extension or the API changed these bookmarks after this page loaded, so your last edit was not saved yet.", "warning",
       [{ label: "Reload", run: () => location.reload(), primary: true }, { label: "Keep my change", run: () => void keepMine() }]);
     const j = await r.json().catch(() => ({})) as { error?: string; entry?: { seq: number; summary: string } | null };
-    if (!r.ok) return banner("Not saved", j.error ?? `The server answered ${r.status}.`, "danger", [{ label: "Try again", run: () => flush(), primary: true }]);
+    if (!r.ok) return status("Not saved"), banner("Not saved", j.error ?? `The server answered ${r.status}.`, "danger", [{ label: "Try again", run: () => flush(), primary: true }]);
+    lastSent = body;
+    drop(localStorage, id, body);
     if (j.entry) { head = j.entry.seq; ws.can = { undo: j.entry.summary, redo: null }; }
+    saved = { tree: full, head };
+    // An item trashed on this page has no time in page.trashed yet, so fromPage would stamp it with "now" again on
+    // every later build, and leaving the page would then send a save that changes nothing. Keep the time just sent.
+    for (const t of full.trash ?? []) page.trashed[t.node.id] ??= t.reason ? { at: t.at, reason: t.reason } : { at: t.at };
+    if (!sending || !dirty) status(`Saved · change #${head}`);
     document.getElementById("bfSaveBanner")?.remove();
+  };
+  // Keep what the page shows now, without sending it: for a page going away while a save is still on its way, whose
+  // own answer will never come.
+  const keepNow = (): void => {
+    const body = JSON.stringify(fromPage(state, urls, page, newId));
+    if (body !== lastSent) keep(localStorage, id, head, body);
   };
   const flush = (): void => {
     clearTimeout(timer);
-    if (sending) { dirty = true; return; }
+    if (sending) { dirty = true; if (document.visibilityState === "hidden") keepNow(); return; }
     sending = send().catch(e => banner("Not saved", `${unreachable(e).message} Your edit is still on this page.`, "danger", [{ label: "Try again", run: () => flush(), primary: true }])).finally(() => { sending = null; if (dirty) flush(); });
   };
-  const schedule = (): void => { clearTimeout(timer); timer = setTimeout(flush, 400); };
-  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && timer) flush(); });
+  // A page being hidden or closed sends at once: a timer does not fire during unload, so an edit made just before
+  // closing used to be lost.
+  const schedule = (): void => { clearTimeout(timer); if (document.visibilityState === "hidden") { flush(); return; } timer = setTimeout(flush, 400); };
+  document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden" && (timer || sending)) { keepNow(); flush(); } });
+  addEventListener("pagehide", () => { if (timer || sending) { keepNow(); flush(); } });
+  // The last page closed with a save still on its way, and this one was rendered before it landed: once the
+  // workspace's head moves past it (within 3 seconds), load again to show the saved tree, unless an edit was made on
+  // this page meanwhile (its own save then carries it, and a reload would drop what is still on its timer).
+  // An edit an earlier page kept because the server never confirmed it (unsent.ts): send it again when nothing has
+  // changed the workspace since, otherwise say it is there and let the owner restore or discard it.
+  const resume = (): void => {
+    const u = pending(localStorage, id);
+    const d = decide(u, head, JSON.stringify(fromPage(state, urls, page, newId)));
+    if (!u || d === "none") { drop(localStorage, id); return ask(); }
+    const put = async (on: number): Promise<void> => {
+      const r = await fetch(`${base}/tree`, { method: "PUT", headers: { ...headers(), "If-Match": `"${on}"` }, body: u.body });
+      if (!r.ok) {
+        const j = await r.json().catch(() => ({})) as { error?: string };
+        throw new Error(j.error ?? `the server answered ${r.status}`);
+      }
+      drop(localStorage, id, u.body); location.reload();
+    };
+    const when = new Date(u.at).toLocaleString();
+    if (d === "resend") {
+      status("Saving the edit made before the page closed…");
+      void put(head).catch(() => { hold(localStorage, id); ask(); }); // could not send it now: ask, as for a moved workspace
+      return;
+    }
+    hold(localStorage, id);
+    ask();
+  };
+  // An edit held for the owner's answer (unsent.ts hold): restore it on top of the workspace as it is now, or discard it.
+  // Shown on every load until answered.
+  const ask = (): void => {
+    const u = held(localStorage, id);
+    if (!u) return;
+    const close = (): void => document.getElementById("bfUnsentBanner")?.remove();
+    banner("An earlier edit was not saved", `An edit made at ${new Date(u.at).toLocaleString()} did not reach the server before the page closed${u.base === head ? "" : ", and these bookmarks have changed since"}. Restore it on top (anything changed since stays in the History, where Undo brings it back), or discard it.`, "warning",
+      [{ label: "Restore it", run: () => void (async () => {
+        try {
+          await settle(); // an edit made on this page meanwhile goes first; the restored one lands on top of it
+          const r = await fetch(base, { headers: headers() });
+          const j = await r.json() as { workspace?: { head: number } };
+          if (!r.ok || !j.workspace) throw new Error(`the server answered ${r.status}`);
+          const p = await fetch(`${base}/tree`, { method: "PUT", headers: { ...headers(), "If-Match": `"${j.workspace.head}"` }, body: u.body });
+          if (!p.ok) {
+            const e = await p.json().catch(() => ({})) as { error?: string };
+            throw new Error(e.error ?? `the server answered ${p.status}`);
+          }
+          release(localStorage, id); location.reload();
+        } catch (e) { banner("Not restored", unreachable(e).message, "danger"); }
+      })(), primary: true },
+      { label: "Discard it", run: () => { release(localStorage, id); close(); } }], "bfUnsentBanner");
+  };
+  const sentAt = waitPast(sessionStorage, id, boot.workspace.head);
+  if (sentAt === null) resume();
+  else void (async () => {
+    for (let i = 0; i < 15; i++) {
+      await new Promise(r => setTimeout(r, 200));
+      const j = await fetch(base, { headers: headers() }).then(r => r.json()).catch(() => null) as { workspace?: { head: number } } | null;
+      if (timer || sending || lastSent) return; // an edit made on this page since: its own save shows the tree
+      if (j?.workspace && j.workspace.head > sentAt) return location.reload();
+    }
+    resume(); // the save the last page sent never landed: what it kept is the edit
+  })();
+  // The page holds an edit for its own short timer before handing it over (page.ts persist); it registers how to hand
+  // it over at once, so an undo or a dialog right after an edit finds it here.
+  let flushPage = (): void => {};
+  /** Every edit made on this page has reached the server. */
+  const settle = async (): Promise<void> => { flushPage(); if (timer) flush(); while (sending) await sending; };
 
   const step = (verb: "undo" | "redo") => async (): Promise<void> => {
-    if (sending) await sending;
+    await settle(); // an edit still waiting on its timer is sent first, so undo takes back the newest change
     const r = await fetch(`${base}/${verb}`, { method: "POST", headers: headers() });
     if (r.ok) return location.reload();
     const j = await r.json().catch(() => ({})) as { error?: string };
@@ -110,6 +213,8 @@ if (boot) {
     ? Object.assign(new Error(`Browser Foreman is not answering at ${location.origin}: it has stopped, or now runs on another address. Start it (browser-foreman serve, or service install) and this page carries on.`), { status: 0, offline: true })
     : e as Error;
   const call = async <T>(method: string, path: string, body?: unknown): Promise<T> => {
+    // A change to a workspace from a dialog lands on top of this page's own edits, never racing one still on its timer.
+    if (method !== "GET" && path.startsWith("workspaces/")) await settle();
     const r = await fetch(`api/v1/${path}`, { method, headers: headers(), body: body === undefined ? undefined : JSON.stringify(body) }).catch(e => { throw unreachable(e); });
     const j = await r.json().catch(() => ({})) as T & { error?: string };
     if (!r.ok) throw new Error(j.error ?? `the server answered ${r.status}`);
@@ -145,7 +250,7 @@ if (boot) {
   for (const i of page.data.keep) pageIdsByURL.set(i.u, [...(pageIdsByURL.get(i.u) ?? []), i.id]);
   // A refresh re-checks links and takes snapshots: of the chosen pages again, or (for very many, Refresh all) of those
   // with none yet, since each snapshot starts a browser. No Chrome installed: checking alone.
-  type SnapView = { id: string; total: number; done: number; failed: number; skipped: number; state: string };
+  type SnapView = { id: string; total: number; done: number; failed: number; skipped: number; kept?: number; state: string };
   const snapOf = new Map<string, { id: string; urls: string[] }>();
   const refresh = async (ids: number[]): Promise<{ job: string; total: number }> => {
     const nodes = ids.map(id => page.ids[id - 1]).filter((x): x is string => !!x);
@@ -156,23 +261,28 @@ if (boot) {
     } catch { /* no browser to take snapshots with, or snapshots already running */ }
     return { job: job.id, total: job.total };
   };
+  const readSoFar = new Map<string, number>(); // check id -> results already read while it ran
   const thumbKey = async (u: string): Promise<string> =>
     Array.from(new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode(u))), b => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
   const job = async (id: string): Promise<Record<string, unknown>> => {
-    let j: { job: CheckView; results?: Record<string, V1Link> };
-    try { j = await call("GET", `linkchecks/${encodeURIComponent(id)}`); } catch { return { done: true, state: "lost", results: {}, rendered: 0 }; }
-    const v = j.job;
-    const results: Record<string, unknown> = {};
+    let j: { job: CheckView; results?: Record<string, V1Link>; next?: number };
+    // While it runs, only the results that arrived since the last poll; once done, all of them.
+    const from = readSoFar.get(id) ?? 0;
+    try { j = await call("GET", `linkchecks/${encodeURIComponent(id)}?results=1&from=${from}`); } catch { return { done: true, state: "lost", results: {}, rendered: 0 }; }
+    let v = j.job;
     if (v.done) {
       j = await call("GET", `linkchecks/${encodeURIComponent(id)}?results=1`);
-      for (const [url, l] of Object.entries(j.results ?? {})) for (const pid of pageIdsByURL.get(url) ?? []) results[pid] = linkFields(l);
-    }
+      v = j.job;
+      readSoFar.delete(id);
+    } else readSoFar.set(id, j.next ?? from);
+    const results: Record<string, unknown> = {};
+    for (const [url, l] of Object.entries(j.results ?? {})) for (const pid of pageIdsByURL.get(url) ?? []) results[pid] = linkFields(l);
     const base = { state: v.state === "done" ? "done" : v.state, checked: v.checked, total: v.total, started: Date.parse(v.started) / 1000, results };
     const snap = snapOf.get(id);
-    if (!v.done || !snap) return { ...base, phase: "checking", done: v.done, rendered: 0, render_total: 0 };
+    if (!v.done || !snap) return { ...base, phase: "checking", done: v.done, rendered: 0, render_total: 0 };  // results so far apply now
     let sv: SnapView;
     try { sv = (await call<{ job: SnapView }>("GET", `snapshots/${encodeURIComponent(snap.id)}`)).job; } catch { return { ...base, phase: "rendering", done: true, rendered: 0, render_total: 0 }; }
-    const rendered = sv.done + sv.failed + sv.skipped;
+    const rendered = sv.done + sv.failed + sv.skipped + (sv.kept ?? 0);
     if (sv.state === "running") return { ...base, phase: "rendering", done: false, rendered, render_total: sv.total };
     for (const u of snap.urls) {  // only beside a check result: a snapshot alone must not clear a page's status
       const pids = (pageIdsByURL.get(u) ?? []).filter(pid => results[pid]);
@@ -214,10 +324,9 @@ if (boot) {
     redo: step("redo"),
     /** Resolves once every edit made on this page has reached the server: for a change sent another way (a dialog's
      *  own call), so it lands on top of them rather than racing them. */
-    async saved(): Promise<void> {
-      if (timer) flush();
-      while (sending) await sending;
-    },
+    saved: settle,
+    /** The page's own hand-over, run first by saved(), undo and redo. */
+    onFlush: (f: () => void): void => { flushPage = f; },
   };
   window.BM_WS = ws;
 }

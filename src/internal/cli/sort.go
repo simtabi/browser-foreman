@@ -48,7 +48,7 @@ func sortCmd() *cobra.Command {
 			} else if err != nil {
 				return err
 			}
-			s, err := store.Open(c.Storage.Driver, c.Storage.Path)
+			s, err := store.Open(c.Storage.Driver, c.Storage.Path, c.Storage.DSN)
 			if err != nil {
 				return err
 			}
@@ -101,7 +101,7 @@ func sortCmd() *cobra.Command {
 			if _, err := edit.Diff(t, next); err != nil {
 				return err
 			}
-			e, err := s.Commit(ctx, x.ID, x.Head, store.Change{Op: "sort", Summary: api.SortSummary(p), Tree: next}, time.Now())
+			e, err := s.Commit(ctx, x.ID, x.Head, store.Change{Op: "sort", Summary: api.SortSummary(p), Tree: next, By: "cli"}, time.Now())
 			if err != nil {
 				return err
 			}

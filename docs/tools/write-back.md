@@ -14,7 +14,10 @@ The write is a three-way merge of three trees:
 Bookmarks match by address (ignoring `www.`, a trailing slash and tracking parameters). A bookmark whose address
 the cleanup changed, such as a link that redirected, matches by its title. Folders match by path, or by where most
 of their bookmarks are, which finds a folder the cleanup moved. The roots match by role, and anything loose at the
-top of the export belongs to *Other bookmarks*. The result keeps the profile's own ids, so the write moves and renames
+top of the export belongs to *Other bookmarks*. Two top folders of one role (an export merged from two browsers) are
+one root, and folders of the same name in them, such as two *Work* folders, are one folder. A bookmarks HTML file's toolbar
+and Firefox's Other Bookmarks are found by the marks the browser writes on them, so an export from a browser in
+another language writes back to the right roots. The result keeps the profile's own ids, so the write moves and renames
 bookmarks instead of deleting and recreating them. Titles that differ only in spacing keep the profile's spacing.
 
 | Mode | The cleanup | What the profile changed after the export |
@@ -22,7 +25,10 @@ bookmarks instead of deleting and recreating them. Titles that differ only in sp
 | `merge` | applied | Bookmarks it added stay, in their folders. Ones it deleted stay deleted. Its new titles stay unless the cleanup renamed the same bookmark. Its moves stay unless the cleanup moved the same bookmark. |
 | `replace` | applied | Bookmarks it added are dropped, once you confirm their number with `--drop-new`. Ones it deleted stay deleted. |
 
-*Mobile bookmarks* is never changed. Notes, descriptions, ratings and tags have no place in a browser and stay in
+*Mobile bookmarks* is never changed, in either mode, and a bookmark in it is never written a second time elsewhere.
+When that overrides the cleanup (it moved a bookmark out of Mobile, or changed one the profile has since moved in),
+the preview lists it under conflicts. A folder the profile deleted, or moved into Mobile, after the export is not made
+again. Notes, descriptions, ratings and tags have no place in a browser and stay in
 Browser Foreman; the report counts them.
 
 ## Routes

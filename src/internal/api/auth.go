@@ -62,6 +62,24 @@ func (s *Server) who(r *http.Request) (Principal, bool) {
 	return Principal{}, false
 }
 
+// By names the caller in a history entry: the user, with the API token's name when a token was used
+// ("imani (deploy script)", "imani (extension:chrome)"), or "local" for the configured token in local mode.
+func (p Principal) By() string {
+	if p.tokenName != "" {
+		return p.User + " (" + p.tokenName + ")"
+	}
+	return p.User
+}
+
+// by is the caller as a history entry records it: Principal.By, plus "via MCP" when the request came from this
+// program's MCP server, which says so in X-Brofo-Client. The header only labels the entry; it grants nothing.
+func by(r *http.Request) string {
+	if r.Header.Get("X-Brofo-Client") == "mcp" {
+		return principal(r).By() + " via MCP"
+	}
+	return principal(r).By()
+}
+
 type ctxKey struct{}
 
 func principal(r *http.Request) Principal { p, _ := r.Context().Value(ctxKey{}).(Principal); return p }
@@ -98,10 +116,33 @@ func (s *Server) require(role string, next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
-func clientKey(r *http.Request) string {
+// fromProxy reports whether the request came through a TLS proxy listed in server.trusted_proxy.
+func (s *Server) fromProxy(r *http.Request) bool {
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	ip := net.ParseIP(h)
+	return err == nil && ip != nil && s.Cfg.Server.Behind(ip)
+}
+
+// secure reports whether the visit is https: served with TLS here, or through a trusted proxy that says so.
+func (s *Server) secure(r *http.Request) bool {
+	return r.TLS != nil || (s.fromProxy(r) && strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"))
+}
+
+// clientKey is who sends a request, for rate limits: the connecting address, or, through a trusted proxy, the
+// address the proxy saw (the last X-Forwarded-For entry, the one it added itself). Without this every client behind a
+// proxy shared one key, so one person's mistakes locked everyone out.
+func (s *Server) clientKey(r *http.Request) string {
 	h, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
-		return r.RemoteAddr
+		h = r.RemoteAddr
+	}
+	if s.fromProxy(r) {
+		if xff := r.Header.Values("X-Forwarded-For"); len(xff) > 0 {
+			parts := strings.Split(xff[len(xff)-1], ",")
+			if last := strings.TrimSpace(parts[len(parts)-1]); net.ParseIP(last) != nil {
+				return last
+			}
+		}
 	}
 	return h
 }
@@ -116,8 +157,8 @@ func decode(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// signIn checks a name and password and starts a session. Failures are counted per name and per address; too many
-// lock both out for a while (429 with Retry-After). A missing name costs the same time as a wrong password.
+// signIn checks a name and password and starts a session. Failures are counted per name and address, and per
+// address; too many lock them out for a while (429 with Retry-After). A missing name costs the same time as a wrong password.
 func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Username string `json:"username"`
@@ -127,7 +168,10 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := s.Now()
-	keys := []string{"user:" + strings.ToLower(in.Username), "addr:" + clientKey(r)}
+	// Locked per name and address together, and per address: a guesser elsewhere cannot lock the owner out of their
+	// own sign-in by failing five times with the owner's name (each guess still costs a full argon2id check).
+	addr := s.clientKey(r)
+	keys := []string{"user:" + strings.ToLower(in.Username) + "@" + addr, "addr:" + addr}
 	for _, k := range keys {
 		if ok, until := s.Limit.Allowed(k, now); !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(until.Sub(now).Seconds())+1))
@@ -162,7 +206,7 @@ func (s *Server) signIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: sid, Path: "/", HttpOnly: true, SameSite: http.SameSiteStrictMode,
-		Secure: r.TLS != nil, MaxAge: int(ttl.Seconds())})
+		Secure: s.secure(r), MaxAge: int(ttl.Seconds())})
 	_, _ = s.Bus.Publish("auth.signed_in", map[string]string{"user": u.Name})
 	writeJSON(w, 200, map[string]any{"user": Principal{User: u.Name, Role: u.Role, Via: "session"}, "csrf": csrf})
 }

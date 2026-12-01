@@ -63,4 +63,7 @@ assert.ok(radii.length >= 40, `only ${radii.length} border-radius rules found in
 assert.deepEqual(radii.filter(v => !/^(var\(--tblr-[a-z-]*radius[a-z-]*(, *var\(--tblr-[a-z-]*radius[a-z-]*\))?\)|999px|50%|0|inherit)$/.test(v)), [], "corner radii off the theme's scale");
 assert.ok(classes >= 100, `only ${classes} button classes found: the pattern no longer matches how buttons are written`);
 assert.deepEqual(bad, [], "buttons off the one look:\n" + bad.join("\n"));
+// Rule 7: the link re-check card says which outside services a run asks, so turning it on is an informed choice.
+const outside = /data-brofo="recheck-outside"[^>]*>([\s\S]*?)<\/div>/.exec(tpl)?.[1] ?? "";
+assert.ok(/GitHub/.test(outside) && /Stack Exchange/.test(outside), "the link re-check card must name GitHub and Stack Exchange");
 console.log(`ui-rules: ${classes} buttons and ${toasts} notifications in ${files.length} files follow the one look`);

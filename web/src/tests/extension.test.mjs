@@ -42,6 +42,33 @@ const seen = [];
 const client = new C.Client("http://127.0.0.1:8765", "brofo_x", async (url, init) => { seen.push([url, init.headers.Authorization]); return { ok: false, status: 423, json: async () => ({ error: "locked" }) }; });
 await assert.rejects(client.sendBookmarks([]), /locked/); n++;
 eq(seen[0], ["http://127.0.0.1:8765/api/v1/extension/bookmarks", "Bearer brofo_x"]);
+// saving a page and asking about a link: the routes, the body and the address escaped
+{
+  const calls = [];
+  const c = new C.Client("http://127.0.0.1:8765", "brofo_x", async (url, init) => { calls.push([init.method, url, init.body]); return { ok: true, status: 200, json: async () => ({ status: "dead", confirmed: true }) }; });
+  await c.savePage("main", "https://a.example/x?y=1", "A", "data:image/jpeg;base64,AA==");
+  await c.savePage("main", "https://b.example/", "B");
+  await c.link("https://a.example/x?y=1&z=2");
+  eq(calls[0].slice(0, 2), ["POST", "http://127.0.0.1:8765/api/v1/extension/pages"]);
+  eq(JSON.parse(calls[0][2]), { workspace: "main", url: "https://a.example/x?y=1", title: "A", picture: "data:image/jpeg;base64,AA==" });
+  eq(JSON.parse(calls[1][2]), { workspace: "main", url: "https://b.example/", title: "B" }, "no picture: none sent");
+  eq(calls[2].slice(0, 2), ["GET", "http://127.0.0.1:8765/api/v1/extension/link?url=https%3A%2F%2Fa.example%2Fx%3Fy%3D1%26z%3D2"]);
+}
+// two-way sync: the merge request and the adopt after writing it
+{
+  const calls = [];
+  const c = new C.Client("http://127.0.0.1:8765", "brofo_x", async (url, init) => { calls.push([init.method, url, JSON.parse(init.body)]); return { ok: true, status: 200, json: async () => ({ seq: 4, tree: { root: {} }, conflicts: 0, removed: 0 }) }; });
+  await c.sync("chrome-live", 0, 1700000000000, [{ id: "0" }]);
+  await c.adopt("chrome-live", 4, [{ id: "0" }]);
+  eq(calls.map(x => x.slice(0, 2)), [["POST", "http://127.0.0.1:8765/api/v1/extension/sync"], ["POST", "http://127.0.0.1:8765/api/v1/extension/sync/adopt"]]);
+  eq(calls[0][2], { workspace: "chrome-live", base: 0, changed: 1700000000000, nodes: [{ id: "0" }] });
+  eq(calls[1][2], { workspace: "chrome-live", seq: 4, nodes: [{ id: "0" }] });
+}
+// the badge: only a link confirmed dead is marked
+eq(C.linkBadge({ status: "dead", confirmed: true }).text, "!");
+eq(C.linkBadge({ status: "dead", confirmed: false }).text, "", "dead once is only a suspicion");
+eq(C.linkBadge({ status: "ok" }).text, "");
+eq(C.linkBadge({ status: "unchecked" }), { text: "", title: "" });
 
 // ---- apply: a fake bookmarks API that behaves like the browser's ----
 function fake(roots) {
@@ -94,6 +121,25 @@ assert.throws(() => A.plan(browser(), { id: "root", kind: "folder", title: "", c
 // The browser's own top folders are never moved or removed, even when the workspace leaves one out.
 const keepTops = A.plan(browser(), { id: "root", kind: "folder", title: "", children: [{ id: "ext-1", kind: "folder", title: "Bookmarks bar", children: [] }] });
 ok(!keepTops.steps.some(s => s.id === "1" || s.id === "2"), "roots are left alone");
+// Firefox's roots are menu, toolbar, unfiled, mobile: a new top folder goes in Other Bookmarks (unfiled), not the toolbar.
+const firefox = () => [{ id: "root________", title: "", children: [
+  { id: "menu________", title: "Bookmarks Menu", children: [{ id: "m1", title: "M", url: "https://m.example/" }] },
+  { id: "toolbar_____", title: "Bookmarks Toolbar", children: [] },
+  { id: "unfiled_____", title: "Other Bookmarks", children: [] },
+  { id: "mobile______", title: "Mobile Bookmarks", children: [] }] }];
+const ffPlan = A.plan(firefox(), { id: "root", kind: "folder", title: "", children: [
+  { id: "ext-menu________", kind: "folder", title: "Bookmarks Menu", children: [{ id: "ext-m1", kind: "bookmark", title: "M", url: "https://m.example/" }] },
+  { id: "loose", kind: "folder", title: "Loose", children: [] }] });
+eq(ffPlan.steps.filter(s => s.op === "create").map(s => s.parent), ["unfiled_____"], "a new top folder goes in Firefox's Other Bookmarks");
+// A title read in with its spaces collapsed, or cut to 1000 bytes, is the browser's own title: writing back leaves it.
+{
+  const long = "a".repeat(999) + "éé";
+  const tree = () => [{ id: "0", title: "", children: [{ id: "1", title: "Bookmarks bar", children: [
+    { id: "5", title: "Two  spaces ", url: "https://s.example/" }, { id: "6", title: long, url: "https://l.example/" }] }, { id: "2", title: "Other bookmarks", children: [] }] }];
+  const same = A.plan(tree(), { id: "root", kind: "folder", title: "", children: [{ id: "ext-1", kind: "folder", title: "Bookmarks bar", children: [
+    { id: "ext-5", kind: "bookmark", title: "Two spaces", url: "https://s.example/" }, { id: "ext-6", kind: "bookmark", title: "a".repeat(999), url: "https://l.example/" }] }, { id: "ext-2", kind: "folder", title: "Other bookmarks", children: [] }] });
+  eq(same.steps, [], "titles only cleaned on reading are not rewritten");
+}
 // The icon: a real PNG of the asked size, mostly the mark's blue with white in the middle.
 const { iconPNG } = await import(join(here, "..", "extension-icon.mjs"));
 for (const size of [16, 128]) {
@@ -108,6 +154,11 @@ eq(C.connectRefusal("http://127.0.0.1:8765", "http://127.0.0.1:8765", true), "",
 eq(C.connectRefusal("http://127.0.0.1:8768", "http://127.0.0.1:8765", false), "", "unconnected: the asking page's server, which must still approve it");
 ok(/disconnect it there/.test(C.connectRefusal("http://127.0.0.1:8768", "http://127.0.0.1:8765", true)), "connected: never taken by another port");
 ok(/on this computer/.test(C.connectRefusal("https://evil.example", "http://127.0.0.1:8765", false)), "not from the web");
+// Unconnected, it connects by itself only to its usual server; another page on this computer must be confirmed in the popup.
+eq(C.needsConfirmation("http://127.0.0.1:8765", "http://127.0.0.1:8765", false), false, "its usual server: at once");
+eq(C.needsConfirmation("http://127.0.0.1:8768", "http://127.0.0.1:8765", false), true, "another port: confirmed in the popup first");
+eq(C.needsConfirmation("http://localhost:8765", "http://127.0.0.1:8765", false), true, "another name for this computer is another origin");
+eq(C.needsConfirmation("http://127.0.0.1:8768", "http://127.0.0.1:8765", true), false, "connected: connectRefusal decides");
 ok(C.messageAllowed(true, "page-hello") && C.messageAllowed(true, "page-connect"), "a page's two requests");
 ok(!C.messageAllowed(true, "pair") && !C.messageAllowed(true, "apply") && !C.messageAllowed(true, "unpair") && !C.messageAllowed(true, undefined), "nothing else from a page");
 ok(!C.messageAllowed(false, "page-connect") && C.messageAllowed(false, "status"), "the popup keeps its own, not the bridge's");

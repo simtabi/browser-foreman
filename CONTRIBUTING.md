@@ -20,7 +20,7 @@ make check
 ```
 
 That is gofmt, `go vet`, golangci-lint (the version CI runs, fetched by `go run` when it is not installed) and the
-Go tests. For the web interface:
+Go tests under the race detector. For the web interface:
 
 ```bash
 cd web && npm install && npm run check:web && npm run test:web
@@ -28,6 +28,10 @@ cd web && npm install && npm run check:web && npm run test:web
 
 Run every Go command through the Makefile or with `go -C src`: a bare `go test ./...` at the repository root finds no
 packages and passes.
+
+Run the tests with `make test`. It gives them a throwaway home folder (`HOME` and the `XDG_*` folders under
+`$TMPDIR`), so no test reads or writes your real configuration, browser profiles or Claude settings. Run through
+`go -C src test` directly, `internal/version`'s `TestTestsRunWithAThrowawayHome` fails on purpose.
 
 ## Conventions
 

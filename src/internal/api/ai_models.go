@@ -12,14 +12,20 @@ import (
 // aiModels lists the models a provider offers, for Settings' model dropdown: asked of the provider itself with
 // the key saved in .env, so the key never reaches the page. A provider that cannot be asked (no key yet, Ollama not
 // running) answers with its error and, for Anthropic, the default model, so the page can still offer it.
-func (s *Server) aiModels(w http.ResponseWriter, r *http.Request) {
-	provider := r.URL.Query().Get("provider")
-	c := s.Cfg
+// fresh is the configuration as the files say now, for settings that apply without a restart; the one the server
+// started with when it cannot be read.
+func (s *Server) fresh() config.Config {
 	if s.Getenv != nil {
-		if fresh, err := config.Load(s.ConfigPaths, s.Getenv); err == nil {
-			c = fresh // the key or address may have changed in Settings since the server started
+		if c, err := config.Load(s.ConfigPaths, s.Getenv); err == nil {
+			return c
 		}
 	}
+	return s.Cfg
+}
+
+func (s *Server) aiModels(w http.ResponseWriter, r *http.Request) {
+	provider := r.URL.Query().Get("provider")
+	c := s.fresh() // the key or address may have changed in Settings since the server started
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	out := map[string]any{"provider": provider, "models": []ai.Model{}}

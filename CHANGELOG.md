@@ -5,6 +5,158 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- The page saves only what changed: `PATCH /api/v1/workspaces/{id}/tree` takes the changed nodes since the head in
+  `If-Match`, and the server rebuilds and records the tree as a whole-tree save would. One edit in a 4,000-bookmark
+  workspace sent about 31 KB instead of 596 KB, small enough to go out as the tab closes. A page left as it loaded
+  sends nothing, and leaving a page after an edit no longer sends a save that changes nothing.
+- The MCP server has a `redo` tool, the partner of `undo`; a folder-scoped client cannot use it.
+- `server.hosts`: in accounts mode, the names the server answers to; any other Host is refused, which closes DNS
+  rebinding there too. Empty (the default) answers any name, as before.
+- The link re-check card says which outside services a run asks (GitHub, through `gh`, and the Stack Exchange API).
+  History entries with no recorded author read "not recorded"; write-back's own entries are recorded as write-back.
+- Each history entry records who made it (`by`): the user, the API token's name when one was used, "via MCP" for the
+  assistant, and `cli` or `ai` for those. The history view shows it, with counts of the changes kept, undone, redone
+  and gone back.
+- `browser-foreman mcp register|unregister|status` and Settings › Assistants register the MCP server with Claude: a
+  project folder's `.mcp.json`, Claude Code for every folder, or the Claude desktop app. Each file is backed up first.
+- `writeback.enabled` (on by default) switches off every write into a browser; `apply` and the API then refuse.
+- A restore saves everything first, to `backups/before-restore-<time>.json.gz` in the state folder, and the page asks
+  you to type "restore" before it starts.
+- A Chrome export carries Chromium's own checksum, so Chrome loads it as a profile's Bookmarks file.
+- Turning `mcp.writes` on or off reaches a running MCP server within seconds, without a restart.
+
+### Fixed
+
+- `make test` (and CI) gives the tests a throwaway home folder, and a guard test fails when they run with the real
+  one or look the account up through `os/user`.
+- A restore reads its file a piece at a time (one workspace, tree or tab snapshot at once) instead of holding the
+  whole file in memory before reading any of it.
+- An edit whose save had not finished when the tab closed is kept in the browser and sent on the next load; if the
+  bookmarks changed meanwhile, the page asks before restoring it. The page shows Saving… and Saved.
+- A tab snapshot saved while private pages were kept stops showing them, to the page and the assistant, as soon as
+  `include_incognito` is turned off.
+- The merged-duplicates download answers 404 when nothing was merged, and a deleted workspace's history answers 410.
+
+- Writing back into Firefox through its extension lines its roots up by Firefox's own ids (menu, toolbar, unfiled,
+  mobile). It read them by Chromium's positions, which took the Bookmarks Menu for the bar and planned to remove the
+  menu's bookmarks and the Mobile root. A new top folder in Firefox goes to Other Bookmarks, not the toolbar.
+- Chrome's managed bookmarks, a root nobody can change, are left as Chrome has them; a write-back planned to remove
+  them.
+- A cleanup that merged two folders of one name stays merged when the browser added to the second one afterwards, and
+  the browser's own move of a kept duplicate survives the write: copies of one address pair up by where they are,
+  not by how many came before.
+- A damaged `places.sqlite` whose folder is its own parent reads at once; it expanded without end.
+- Purging a JSON workspace no longer fails on a stray file such as `.DS_Store` beside the workspaces.
+- The JSON store locks its folder for each write across processes, so `import`, `sort` or `mcp` with no server running
+  cannot lose a change the server makes at the same moment.
+- A title over 1000 bytes is cut between characters; writing back leaves a title the server only cleaned (spaces
+  collapsed, cut) as the browser has it, instead of rewriting it.
+- An MCP client scoped to folders takes only the AI jobs it may answer; it took others and held them for 15 minutes.
+  MCP folder paths and scopes read `%2F` and `%25` one way, so a folder titled with a `/` can be named.
+- `webhook test` waits as long as the server may wait for the receiver (`webhooks.timeout`, up to 2 minutes), and says
+  the server is slow rather than not running.
+- `doctor` checks the storage folder without making it, and checks a `postgres` store by connecting.
+- Writing a file through a symbolic link keeps the link, and the folder is synced after the rename.
+- Mobile bookmarks is left as the browser has it in both write-back modes: `replace` no longer writes a bookmark in
+  Mobile a second time elsewhere, a cleanup change that this overrides is listed as a conflict, and a folder the
+  browser deleted or moved into Mobile is not made again.
+- Two top folders of one root in an export (one merged from two browsers) that each hold a folder of the same name,
+  such as *Work*, write back as one *Work* holding what both held, instead of two.
+- A bookmarks HTML file exported by a browser in another language writes back to the right roots: its toolbar and
+  Firefox's Other Bookmarks are known by the browser's marks on them, not their titles. Writing a German Firefox
+  export back to Firefox put its toolbar and Other Bookmarks inside the menu. Exporting such a toolbar marks it too.
+- A reload right after an edit shows the saved tree: the page reloads once when it was rendered before the save made
+  as it closed had landed.
+
+### Changed
+
+- `anthropic-sdk-go` v2.15.0. CI's go job sets up Node, which `make build` needs; the installation page says so.
+
+## [0.3.0] - 2026-11-25
+
+A security, reliability and hygiene pass over the whole project (the server, the web page, the extension, the tests,
+CI and the release), with two-way sync between a browser and its workspace, *Save this page* in the extension and a
+`postgres` storage driver.
+
+### Security
+
+- The page signs in on this computer through a one-time link: `browser-foreman open` (or `--print`) makes it, and
+  the browser keeps a signed cookie for 30 days. Without it the page answers `401` and no longer hands its token to
+  any local page that asks.
+- Pictures (favicons, snapshots) need a sign-in or the token.
+- Only this computer may ask to pair an extension. In accounts mode, path sources may only be added from this
+  computer.
+- An extension asked to connect to an address it has not seen before shows `?` on its icon and asks in its popup
+  first (extension 0.1.9).
+- Webhooks check every address they connect to, not only the one typed, never follow redirects (a `3xx` is a failed
+  delivery), and wait at most five minutes between attempts. `webhook.created` carries the id only.
+- Page snapshots and blocked-page renders reach the web through a local proxy that refuses private addresses, with
+  QUIC and WebRTC leaks closed.
+- `server.tls_cert` and `server.tls_key` (`BROFO_SERVER_TLS_CERT`, `BROFO_SERVER_TLS_KEY`) serve https directly;
+  `server.trusted_proxy` names the TLS proxy whose `X-Forwarded-*` headers are believed. A clear-text warning shows
+  otherwise in accounts mode.
+- Sign-in lockouts count per name and address and per address. Request read and idle timeouts are set.
+- `ai.openai_url` is marked risky in Settings. MCP escapes `/` inside a path segment.
+
+### Fixed
+
+- Blank page snapshots are taken again with a longer wait and never kept; blank ones kept already are taken again.
+- An undo made right after an edit no longer loses the edit.
+- A Chrome or Edge HTML export's loose top-level bookmarks are filed under *Other bookmarks*.
+- Queued webhook events follow the webhook as it is now: none after it is removed, the new address after a change.
+- A link check can no longer hang for good when more than 20,000 sites are known.
+- A state folder too deep for the notification socket is reported with its fix.
+- A torn last line in a workspace's history is repaired instead of stopping the workspace from loading, and a failed
+  write no longer leaves a half-written line.
+- Every file the server writes goes through a temporary file, fsync and rename. A half-made workspace folder is
+  recovered; a failed restore removes what it made.
+- One slow or dead webhook receiver no longer holds up the others; a full queue is recorded, not silently dropped.
+- Link checks: an unreachable re-check still moves on; results that could not be saved are counted and reported;
+  old checks, snapshot jobs and quiet sites are forgotten so memory stays bounded; SQLite times sort correctly.
+- Undo and redo answer `409` when another change got there first; edits, deletes, restores and purges no longer race.
+- Write-back keeps bookmarks whose names hold `/` or repeat; a kept profile copy is never overwritten; queued
+  extension commands are withdrawn when nobody waits and requeued when they could not be sent.
+- AI jobs: a finished job is never turned into a failed one, and the provider's deadline is shorter than the lease.
+- Requests end when the server shuts down. Windows tells a running browser by its lock file.
+- The web page: Enter in a dialog means its focused button; one dialog at a time; edits are saved before the page
+  closes; unchanged saves are skipped; undo waits for pending saves; the timeline and "was before" columns show
+  again; a tab without an id is kept by its address; the popup writes only what it previewed.
+- Accessibility: dialogs trap and return focus, the tree reports its active row, icon buttons have names, labels
+  point at their fields, and low-contrast colours are raised.
+- Panels stay live after an error and say what failed; Safari is told plainly it has no bookmarks API; the extension
+  reaches `[::1]`.
+
+### Changed
+
+- `make check` and CI run vet for macOS, Linux, Windows and FreeBSD, a `go.mod` tidiness check, govulncheck and the
+  tests under the race detector. CI skips superseded runs, caches on `src/go.sum` and builds the extension.
+- Tests make their credentials when they run, and a test fails on one written down. `npm run test:web` runs every
+  test file it finds.
+- The web tools need Node.js 22.12 or newer (`engines` in `web/package.json`).
+- Dependencies: OpenTelemetry 1.47.0, `actions/setup-go` 7, the shared release workflow, and the Go minor and patch
+  group; Dependabot follows the organisation's standard.
+- Docs: the events example sends the token, webhook examples make their secret, `BROFO_NOTIFY_DESKTOP` is described
+  as the off switch it is, and the role address replaces a personal one.
+
+### Added
+
+- Two-way sync: the extension's *Keep this browser and that workspace in sync* carries changes both ways
+  (`POST /api/v1/extension/sync`, `.../sync/adopt`). Where both sides changed one bookmark, the later change wins; what
+  the browser removes goes to the workspace's Trash; notes, ratings and tags stay with the workspace.
+- *Save this page* in the extension's popup (`POST /api/v1/extension/pages`): adds the tab's page, with a picture, to
+  a *Saved from <browser>* folder, and never changes anything else. A red `!` on the toolbar button marks a page
+  confirmed dead (`GET /api/v1/extension/link`). The extension asks for `activeTab` (0.1.10).
+- A `postgres` storage driver (`storage.driver`, with `BROFO_STORAGE_DSN` in `.env`), tested in CI against Postgres
+  18; `make testdb-up` starts a disposable one for local tests.
+- `browser-foreman webhook list|add|remove|test` and `browser-foreman doctor`.
+- `browser-foreman page-details FILE` brings the Python tool's page titles and descriptions into link results.
+- Link results reach the page while a check runs (`GET /api/v1/linkchecks/{id}?results=1&from=N`).
+- Releases carry `LICENSE` and `THIRD_PARTY_NOTICES`, the licence texts of every linked Go module and bundled npm
+  package, written by `make notices` during the release.
+- `POST /api/v1/local/links` makes a one-time sign-in link (owner only); `GET /open/{code}` uses it.
+
 ## [0.2.0] - 2026-11-17
 
 Server settings you can read at a glance: AI is one nested choice with the model picked from the provider's own

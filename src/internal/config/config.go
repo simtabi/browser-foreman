@@ -12,6 +12,7 @@ package config
 
 import (
 	"bufio"
+	"crypto/tls"
 	_ "embed"
 	"encoding/json"
 	"errors"
@@ -41,11 +42,63 @@ type Server struct {
 	// Open says whether serve opens its page in the default browser when it starts: auto (when started from a
 	// terminal), always or never.
 	Open string `json:"open" env:"BROFO_SERVER_OPEN" choices:"auto,always,never" help:"Open the page in your browser when the server starts."`
+	// TLSCert and TLSKey serve https directly: for accounts mode reached from other computers, so passwords,
+	// session cookies and tokens are not sent in clear text. Both or neither.
+	TLSCert string `json:"tls_cert,omitempty" env:"BROFO_SERVER_TLS_CERT" ui:"risky" help:"A PEM certificate file to serve https with. Needs tls_key."`
+	TLSKey  string `json:"tls_key,omitempty" env:"BROFO_SERVER_TLS_KEY" ui:"risky" help:"The certificate's PEM private key file."`
+	// TrustedProxy lists the addresses or ranges (CIDR) of a TLS proxy in front of the server. Only from those are
+	// X-Forwarded-Proto (is the visit https?) and X-Forwarded-For (who is the client?) believed.
+	TrustedProxy []string `json:"trusted_proxy,omitempty" ui:"risky" help:"Addresses or CIDR ranges of a TLS proxy in front of the server; only its X-Forwarded headers are believed."`
+	// Hosts are the names accounts mode answers to (bookmarks.example.com), besides loopback. Empty: any name, as
+	// before; set, a request through any other Host is refused, which closes DNS rebinding in accounts mode too.
+	// local mode answers on loopback names only, whatever this says.
+	Hosts []string `json:"hosts,omitempty" ui:"risky" help:"In accounts mode, the names the server answers to (besides localhost). Empty: any."`
+}
+
+// HostAllowed says whether accounts mode answers a request through hostport: a loopback name, or one of Hosts
+// (case-insensitive, any port); every name when Hosts is empty.
+func (s Server) HostAllowed(hostport string) bool {
+	if len(s.Hosts) == 0 {
+		return true
+	}
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	for _, h := range s.Hosts {
+		if strings.EqualFold(host, h) {
+			return true
+		}
+	}
+	return false
+}
+
+// Behind says whether ip is one of the trusted proxies.
+func (s Server) Behind(ip net.IP) bool {
+	for _, p := range s.TrustedProxy {
+		if _, n, err := net.ParseCIDR(p); err == nil && n.Contains(ip) {
+			return true
+		}
+		if q := net.ParseIP(p); q != nil && q.Equal(ip) {
+			return true
+		}
+	}
+	return false
 }
 
 type Storage struct {
-	Driver string `json:"driver" env:"BROFO_STORAGE_DRIVER" ui:"risky" choices:"sqlite,json" help:"Where data is kept. Move it first with storage migrate."` // sqlite or json
-	Path   string `json:"path" env:"BROFO_STORAGE_PATH" ui:"risky" help:"The data folder; empty uses the state folder."`                                     // empty: the state directory
+	Driver string `json:"driver" env:"BROFO_STORAGE_DRIVER" ui:"risky" choices:"sqlite,json,postgres" help:"Where data is kept. Move it first with storage migrate."` // sqlite, json or postgres
+	Path   string `json:"path" env:"BROFO_STORAGE_PATH" ui:"risky" help:"The data folder; empty uses the state folder."`                                              // empty: the state directory
+	// DSN is the postgres driver's connection string. It can hold a password, so it is a secret: read only from .env or
+	// the environment, never from a JSON file, and never shown back.
+	DSN string `json:"-" env:"BROFO_STORAGE_DSN" ui:"secret,risky" help:"The Postgres connection string (postgres driver only)."`
 }
 
 type Webhooks struct {
@@ -61,7 +114,7 @@ type Auth struct {
 // MCP is the Model Context Protocol server (`browser-foreman mcp`): off unless Enabled, read-only unless Writes.
 type MCP struct {
 	Enabled bool `json:"enabled" env:"BROFO_MCP" help:"Let an assistant reach Browser Foreman over MCP."`
-	Writes  bool `json:"writes" env:"BROFO_MCP_WRITES" help:"Let it change bookmarks too, not only read them."`
+	Writes  bool `json:"writes" env:"BROFO_MCP_WRITES" ui:"live" help:"Let it change bookmarks too, not only read them. A running assistant sees the change within a few seconds."`
 	// Folders limits writes to what is inside these folders (paths like "Bookmarks Bar/Inbox"); empty: anywhere.
 	Folders []string `json:"folders,omitempty" help:"Limit its changes to these folders, one per line, like Bookmarks Bar/Inbox."`
 	// Clients gives one MCP client, by the name it reports (clientInfo.name, such as "claude-code"), its own writes
@@ -78,9 +131,12 @@ type MCPScope struct {
 // Writeback is how `browser-foreman apply` writes a cleaned workspace into a browser: each choice is a value, or
 // "ask" (the default) to be asked every time.
 type Writeback struct {
-	Read  string `json:"read" choices:"ask,file,extension" help:"Where a write-back reads the browser's bookmarks first."` // where the dry run reads the profile now: file, extension or ask
-	Route string `json:"route" choices:"ask,file,extension" help:"How a write-back reaches the browser."`                  // how the write reaches it: file, extension or ask
-	Mode  string `json:"mode" choices:"ask,merge,replace" help:"Merge into the browser's bookmarks, or replace them."`     // merge, replace or ask
+	// Enabled lets a write-back change a browser's bookmarks at all; off, `apply` and the API's write-back refuse,
+	// and a cleaned workspace stays in Browser Foreman until it is exported or the switch goes back on.
+	Enabled bool   `json:"enabled" ui:"live" help:"Let a write-back change a browser's bookmarks. Off, nothing is written to a browser."`
+	Read    string `json:"read" choices:"ask,file,extension" help:"Where a write-back reads the browser's bookmarks first."` // where the dry run reads the profile now: file, extension or ask
+	Route   string `json:"route" choices:"ask,file,extension" help:"How a write-back reaches the browser."`                  // how the write reaches it: file, extension or ask
+	Mode    string `json:"mode" choices:"ask,merge,replace" help:"Merge into the browser's bookmarks, or replace them."`     // merge, replace or ask
 }
 
 // AI is who answers AI jobs (suggested tags, duplicate verdicts) as soon as they are made: nobody (none, the
@@ -91,7 +147,7 @@ type AI struct {
 	Model     string `json:"model,omitempty" env:"BROFO_AI_MODEL" ui:"live" help:"The model. Needed for OpenAI and Ollama; Anthropic uses claude-opus-5-5 when empty."`          // anthropic: claude-opus-5-5 when empty; openai and ollama: required
 	Effort    string `json:"effort,omitempty" ui:"live" choices:"low,medium,high" help:"How hard Anthropic's model thinks."`                                                     // anthropic: low, medium or high; empty: low
 	OllamaURL string `json:"ollama_url,omitempty" ui:"live" help:"Ollama's address."`                                                                                            // http://127.0.0.1:11434 when empty
-	OpenAIURL string `json:"openai_url,omitempty" ui:"live" help:"OpenAI's address, or any server with the same API."`                                                           // https://api.openai.com/v1 when empty; any server speaking the same API
+	OpenAIURL string `json:"openai_url,omitempty" ui:"live,risky" help:"OpenAI's address, or any server with the same API. Your OpenAI key is sent there."`                      // https://api.openai.com/v1 when empty; any server speaking the same API
 	// OpenAIKey is OPENAI_API_KEY, from .env or the environment only.
 	OpenAIKey string `json:"-" env:"OPENAI_API_KEY" ui:"secret,live" help:"Your OpenAI API key. Kept in .env, never shown again."`
 	// AnthropicKey is ANTHROPIC_API_KEY, from .env or the environment only; empty lets the SDK use `ant auth login`.
@@ -158,7 +214,7 @@ func Defaults() Config {
 		Storage:   Storage{Driver: "sqlite"},
 		Webhooks:  Webhooks{Timeout: Duration{10 * time.Second}, Attempts: 5},
 		Auth:      Auth{SessionTTL: Duration{24 * time.Hour}},
-		Writeback: Writeback{Read: "ask", Route: "ask", Mode: "ask"},
+		Writeback: Writeback{Enabled: true, Read: "ask", Route: "ask", Mode: "ask"},
 		Notify:    Notify{Desktop: true},
 		AI:        AI{Provider: "none", Effort: "low", OllamaURL: "http://127.0.0.1:11434", OpenAIURL: "https://api.openai.com/v1"},
 		Settings:  Settings{Edit: "safe"},
@@ -252,8 +308,11 @@ func apply(c *Config, get func(string) string) error {
 		"BROFO_SERVER_ADDR":      func(v string) error { c.Server.Addr = v; return nil },
 		"BROFO_SERVER_MODE":      func(v string) error { c.Server.Mode = Mode(v); return nil },
 		"BROFO_SERVER_OPEN":      func(v string) error { c.Server.Open = v; return nil },
+		"BROFO_SERVER_TLS_CERT":  func(v string) error { c.Server.TLSCert = v; return nil },
+		"BROFO_SERVER_TLS_KEY":   func(v string) error { c.Server.TLSKey = v; return nil },
 		"BROFO_STORAGE_DRIVER":   func(v string) error { c.Storage.Driver = v; return nil },
 		"BROFO_STORAGE_PATH":     func(v string) error { c.Storage.Path = v; return nil },
+		"BROFO_STORAGE_DSN":      func(v string) error { c.Storage.DSN = v; return nil },
 		"BROFO_API_TOKEN":        func(v string) error { c.APIToken = v; return nil },
 		"BROFO_AI_PROVIDER":      func(v string) error { c.AI.Provider = v; return nil },
 		"BROFO_AI_MODEL":         func(v string) error { c.AI.Model = v; return nil },
@@ -308,11 +367,32 @@ func (c Config) Validate() error {
 	default:
 		return fmt.Errorf("server.mode %q: use local or accounts", c.Server.Mode)
 	}
+	if (c.Server.TLSCert == "") != (c.Server.TLSKey == "") {
+		return fmt.Errorf("server.tls_cert and server.tls_key go together: set both, or neither")
+	}
+	if c.Server.TLSCert != "" {
+		if _, err := tls.LoadX509KeyPair(c.Server.TLSCert, c.Server.TLSKey); err != nil {
+			return fmt.Errorf("server.tls_cert/tls_key: %w", err)
+		}
+	}
+	for _, p := range c.Server.TrustedProxy {
+		if _, _, err := net.ParseCIDR(p); err != nil && net.ParseIP(p) == nil {
+			return fmt.Errorf("server.trusted_proxy %q: use an address or a CIDR range", p)
+		}
+	}
+	for _, h := range c.Server.Hosts {
+		if h == "" || strings.ContainsAny(h, ":/ ") {
+			return fmt.Errorf("server.hosts %q: use a bare name, such as bookmarks.example.com (no port or scheme)", h)
+		}
+	}
 	if o := c.Server.Open; o != "auto" && o != "always" && o != "never" {
 		return fmt.Errorf("server.open %q: use auto, always or never", o)
 	}
-	if c.Storage.Driver != "sqlite" && c.Storage.Driver != "json" {
-		return fmt.Errorf("storage.driver %q: use sqlite or json", c.Storage.Driver)
+	if c.Storage.Driver != "sqlite" && c.Storage.Driver != "json" && c.Storage.Driver != "postgres" {
+		return fmt.Errorf("storage.driver %q: use sqlite, json or postgres", c.Storage.Driver)
+	}
+	if c.Storage.Driver == "postgres" && c.Storage.DSN == "" {
+		return errors.New("storage.driver postgres needs BROFO_STORAGE_DSN (in .env): its connection string")
 	}
 	if c.Webhooks.Attempts < 1 || c.Webhooks.Attempts > 20 {
 		return fmt.Errorf("webhooks.attempts %d: use 1-20", c.Webhooks.Attempts)

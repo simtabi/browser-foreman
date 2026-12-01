@@ -85,8 +85,8 @@ All owner only:
 | | |
 |---|---|
 | `POST /api/v1/ai/jobs` | makes jobs: `{kind: tag \| dedupe, workspace, folder?, apply?, limit?, retag?}` |
-| `GET /api/v1/ai/jobs` | the newest 100 jobs, with their state and checked answers |
-| `POST /api/v1/ai/jobs/next` | takes waiting jobs: `{max?, by?}` |
+| `GET /api/v1/ai/jobs` | the newest 100 jobs, with their state and checked answers; `?waiting=1`: every job that can be taken now, oldest first |
+| `POST /api/v1/ai/jobs/next` | takes waiting jobs: `{max?, by?, ids?}`; with `ids`, only those (an MCP client scoped to folders names the jobs it may answer) |
 | `POST /api/v1/ai/jobs/{id}/results` | answers one: `{results: {tags?, verdicts?}, by?}` |
 | `GET /api/v1/ai/models?provider=` | the models a provider offers, as Settings lists them: `{provider, models: [{id, name?}], default?, key_set?, error?}`. Anthropic and OpenAI ask with the saved key (OpenAI's list leaves out embedding, speech and image models); Ollama lists what is pulled. A provider that cannot answer gives `error`, not a failure |
 

@@ -2,25 +2,63 @@ package store
 
 import (
 	"context"
+	"crypto/rand"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
 
-// Every driver must pass the same suite: one behaviour, two storage formats.
-var drivers = []string{"json", "sqlite"}
+// Every driver must pass the same suite: one behaviour, three storage formats. postgres runs against the database
+// BROFO_TEST_POSTGRES_DSN names (`make testdb-up` starts a disposable one), each test in a schema of its own.
+var drivers = []string{"json", "sqlite", "postgres"}
 
 func open(t *testing.T, driver string) Store {
 	t.Helper()
-	s, err := Open(driver, t.TempDir())
+	dsn := ""
+	if driver == "postgres" {
+		dsn = postgresSchema(t)
+	}
+	s, err := Open(driver, t.TempDir(), dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { s.Close() })
 	return s
+}
+
+// postgresSchema makes an empty schema for one test in the test database and returns a DSN that uses it; it is
+// dropped when the test ends. Without BROFO_TEST_POSTGRES_DSN the test is skipped, except in CI, where the postgres
+// lane must run.
+func postgresSchema(t *testing.T) string {
+	t.Helper()
+	base := os.Getenv("BROFO_TEST_POSTGRES_DSN")
+	if base == "" {
+		if os.Getenv("CI") != "" {
+			t.Fatal("BROFO_TEST_POSTGRES_DSN is not set: CI must run the postgres driver's tests")
+		}
+		t.Skip("no test Postgres: run `make testdb-up` and set BROFO_TEST_POSTGRES_DSN")
+	}
+	admin, err := sql.Open("pgx", base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { admin.Close() })
+	name := "t_" + strings.ToLower(rand.Text())
+	if _, err := admin.Exec(`CREATE SCHEMA ` + name); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = admin.Exec(`DROP SCHEMA ` + name + ` CASCADE`) })
+	sep := "?"
+	if strings.Contains(base, "?") {
+		sep = "&"
+	}
+	return base + sep + "search_path=" + name
 }
 
 func tree(titles ...string) Tree {
@@ -112,33 +150,36 @@ func TestUndoRedoAreEntriesToo(t *testing.T) {
 		_, _ = s.Commit(ctx, "w", 1, Change{Op: "edit", Summary: "add b", Tree: tree("a", "b")}, t0)
 		_, _ = s.Commit(ctx, "w", 2, Change{Op: "edit", Summary: "add c", Tree: tree("a", "b", "c")}, t0)
 		state := func() []string { tr, _, _ := s.State(ctx, "w", 0); return titles(tr) }
-		if _, err := Undo(ctx, s, "w", t0); err != nil || len(state()) != 2 {
+		if _, err := Undo(ctx, s, "w", "tester", t0); err != nil || len(state()) != 2 {
 			t.Fatalf("undo 1: %v %v", state(), err)
 		}
-		if _, err := Undo(ctx, s, "w", t0); err != nil || len(state()) != 1 {
+		if _, err := Undo(ctx, s, "w", "tester", t0); err != nil || len(state()) != 1 {
 			t.Fatalf("undo 2: %v %v", state(), err)
 		}
-		if _, err := Undo(ctx, s, "w", t0); !errors.Is(err, ErrNothing) {
+		if _, err := Undo(ctx, s, "w", "tester", t0); !errors.Is(err, ErrNothing) {
 			t.Fatalf("the import must not be undone: %v", err)
 		}
-		if _, err := Redo(ctx, s, "w", t0); err != nil || len(state()) != 2 {
+		if _, err := Redo(ctx, s, "w", "tester", t0); err != nil || len(state()) != 2 {
 			t.Fatalf("redo 1: %v %v", state(), err)
 		}
-		if _, err := Redo(ctx, s, "w", t0); err != nil || len(state()) != 3 {
+		if _, err := Redo(ctx, s, "w", "tester", t0); err != nil || len(state()) != 3 {
 			t.Fatalf("redo 2: %v %v", state(), err)
 		}
-		if _, err := Redo(ctx, s, "w", t0); !errors.Is(err, ErrNothing) {
+		if _, err := Redo(ctx, s, "w", "tester", t0); !errors.Is(err, ErrNothing) {
 			t.Fatalf("nothing left to redo: %v", err)
 		}
-		_, _ = Undo(ctx, s, "w", t0)
+		_, _ = Undo(ctx, s, "w", "tester", t0)
 		w, _ := s.Workspace(ctx, "w")
 		_, _ = s.Commit(ctx, "w", w.Head, Change{Op: "edit", Summary: "new branch", Tree: tree("a", "b", "z")}, t0)
-		if _, err := Redo(ctx, s, "w", t0); !errors.Is(err, ErrNothing) {
+		if _, err := Redo(ctx, s, "w", "tester", t0); !errors.Is(err, ErrNothing) {
 			t.Fatalf("a new change must clear redo: %v", err)
 		}
 		h, _ := s.History(ctx, "w")
 		if len(h) != 9 {
 			t.Fatalf("every step is kept: %d entries", len(h))
+		}
+		if h[3].Op != "undo" || h[3].By != "tester" {
+			t.Fatalf("an undo records who made it: %+v", h[3])
 		}
 	})
 }
@@ -172,7 +213,7 @@ func TestMigrateCopiesEverythingBothWays(t *testing.T) {
 	_, _ = src.CreateWorkspace(ctx, "w", "Work", t0)
 	_, _ = src.Commit(ctx, "w", 0, Change{Op: "import", Summary: "import", Tree: tree("a")}, t0)
 	_, _ = src.Commit(ctx, "w", 1, Change{Op: "edit", Summary: "add b", Tree: tree("a", "b")}, t0.Add(time.Hour))
-	_, _ = Undo(ctx, src, "w", t0.Add(2*time.Hour))
+	_, _ = Undo(ctx, src, "w", "tester", t0.Add(2*time.Hour))
 	_ = src.SaveTabs(ctx, TabSnapshot{ID: "s1", At: t0, Reason: "manual", Windows: json.RawMessage(`[]`)})
 	for _, pair := range [][2]Store{{src, dst}, {dst, back}} {
 		ws, n, err := Migrate(ctx, pair[0], pair[1])
@@ -182,7 +223,7 @@ func TestMigrateCopiesEverythingBothWays(t *testing.T) {
 	}
 	h1, _ := src.History(ctx, "w")
 	h2, _ := back.History(ctx, "w")
-	if len(h2) != 3 || h2[2].Op != "undo" || h2[2].Undid != 2 || !h2[1].At.Equal(h1[1].At) || h2[1].Snap != h1[1].Snap {
+	if len(h2) != 3 || h2[2].Op != "undo" || h2[2].Undid != 2 || h2[2].By != "tester" || !h2[1].At.Equal(h1[1].At) || h2[1].Snap != h1[1].Snap {
 		t.Fatalf("history changed on the way: %+v vs %+v", h2, h1)
 	}
 	if _, err := back.TabSnapshot(ctx, "s1"); err != nil {
@@ -191,7 +232,7 @@ func TestMigrateCopiesEverythingBothWays(t *testing.T) {
 	if _, _, err := Migrate(ctx, src, back); err == nil {
 		t.Fatal("migrating onto an existing workspace must refuse")
 	}
-	if _, err := Redo(ctx, back, "w", t0); err != nil {
+	if _, err := Redo(ctx, back, "w", "tester", t0); err != nil {
 		t.Fatalf("undo/redo state survives the move: %v", err)
 	}
 }
@@ -213,4 +254,47 @@ func TestFilesArePrivate(t *testing.T) {
 			t.Errorf("%s: %v %v (others must not read it)", p, st.Mode().Perm(), err)
 		}
 	}
+}
+
+// Commits made at once on one head: exactly one lands, the others are refused as conflicts, never as a database
+// error (Postgres runs them side by side; the row lock is what makes the second see the first).
+func TestConcurrentCommitsOnOneHead(t *testing.T) {
+	each(t, func(t *testing.T, s Store) {
+		ctx := context.Background()
+		if _, err := s.CreateWorkspace(ctx, "w", "W", t0); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.Commit(ctx, "w", 0, Change{Op: "import", Tree: tree("a")}, t0); err != nil {
+			t.Fatal(err)
+		}
+		const n = 24
+		errs, start := make(chan error, n), make(chan struct{})
+		for i := range n {
+			go func() {
+				<-start // all at once
+				_, err := s.Commit(ctx, "w", 1, Change{Op: "edit", Tree: tree("a", string(rune('b'+i)))}, t0)
+				errs <- err
+			}()
+		}
+		var warm sync.WaitGroup // open the pool's connections first, so the commits do not wait on dialing in turn
+		for range n {
+			warm.Go(func() { _, _ = s.Workspaces(ctx) })
+		}
+		warm.Wait()
+		close(start)
+		ok, conflicts := 0, 0
+		for range n {
+			switch err := <-errs; {
+			case err == nil:
+				ok++
+			case errors.Is(err, ErrConflict):
+				conflicts++
+			default:
+				t.Errorf("not a conflict: %v", err)
+			}
+		}
+		if ok != 1 || conflicts != n-1 {
+			t.Fatalf("%d landed, %d conflicts", ok, conflicts)
+		}
+	})
 }

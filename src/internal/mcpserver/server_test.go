@@ -2,7 +2,9 @@ package mcpserver
 
 import (
 	"context"
+	"crypto/rand"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -38,13 +40,20 @@ func setupWith(t *testing.T, writes, inProcess bool) (*mcp.ClientSession, *API) 
 // serve is setupWith with every option, for a client that reports itself as client.
 func serve(t *testing.T, o Options, inProcess bool, client string) (*mcp.ClientSession, *API) {
 	t.Helper()
+	cs, a, _ := serveLive(t, o, inProcess, client)
+	return cs, a
+}
+
+// serveLive is serve, also handing back the server's writes switch.
+func serveLive(t *testing.T, o Options, inProcess bool, client string) (*mcp.ClientSession, *API, *Live) {
+	t.Helper()
 	token, err := auth.NewSecret("brofo_")
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := config.Defaults()
 	c.APIToken = token
-	data, err := store.Open("json", t.TempDir())
+	data, err := store.Open("json", t.TempDir(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +93,8 @@ func serve(t *testing.T, o Options, inProcess bool, client string) (*mcp.ClientS
 	must(data.SaveTabs(ctx, store.TabSnapshot{ID: "2026-11-12_184210", At: time.Now(), Reason: "manual", Windows: open}))
 
 	t1, t2 := mcp.NewInMemoryTransports()
-	srv := New(a, o)
+	live := NewLive(a, o)
+	srv := live.Server
 	if _, err := srv.Connect(ctx, t1, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +103,7 @@ func serve(t *testing.T, o Options, inProcess bool, client string) (*mcp.ClientS
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
-	return cs, a
+	return cs, a, live
 }
 
 func names(t *testing.T, cs *mcp.ClientSession) []string {
@@ -126,8 +136,39 @@ func TestToolListIsPinned(t *testing.T) {
 	if got, want := names(t, rw), sorted(ReadTools, WriteTools); !slices.Equal(got, want) {
 		t.Fatalf("tools with writes %v, want %v", got, want)
 	}
-	if len(ReadTools) != 14 || len(WriteTools) != 13 {
-		t.Fatalf("pinned %d read and %d write tools, want 14 and 13", len(ReadTools), len(WriteTools))
+	if len(ReadTools) != 14 || len(WriteTools) != 14 {
+		t.Fatalf("pinned %d read and %d write tools, want 14 and 14", len(ReadTools), len(WriteTools))
+	}
+}
+
+// TestWritesSwitchWhileRunning turns mcp.writes on and off on a running server: the tool list follows without a
+// restart, and a write sent after the switch went off is refused even by a client that still lists the tool.
+func TestWritesSwitchWhileRunning(t *testing.T) {
+	cs, _, live := serveLive(t, Options{Version: "test"}, true, "test")
+	if got, want := names(t, cs), sorted(ReadTools); !slices.Equal(got, want) {
+		t.Fatalf("read-only at start: %v", got)
+	}
+	live.SetWrites(true)
+	if got, want := names(t, cs), sorted(ReadTools, WriteTools); !slices.Equal(got, want) {
+		t.Fatalf("after turning writes on: %v, want %v", got, want)
+	}
+	if out, ok := call(t, cs, "rename", map[string]any{"workspace": "main", "id": "b3", "title": "Headlines"}); !ok {
+		t.Fatalf("rename with writes on: %v", out)
+	}
+	// A client holding the older list still asks; the switch, read as the call runs, refuses it.
+	live.t.writes.Store(false)
+	if out, ok := call(t, cs, "rename", map[string]any{"workspace": "main", "id": "b3", "title": "Again"}); ok || !strings.Contains(fmt.Sprint(out["error"]), "not allowed") {
+		t.Fatalf("a write after the switch went off was not refused: %v", out)
+	}
+	live.SetWrites(false)
+	if got, want := names(t, cs), sorted(ReadTools); !slices.Equal(got, want) {
+		t.Fatalf("after turning writes off: %v", got)
+	}
+	// A client with its own scope keeps the write tools whatever the server-wide switch says.
+	cs2, _, live2 := serveLive(t, Options{Version: "test", Clients: map[string]Scope{"trusted": {Writes: true}}}, true, "trusted")
+	live2.SetWrites(false)
+	if got, want := names(t, cs2), sorted(ReadTools, WriteTools); !slices.Equal(got, want) {
+		t.Fatalf("a client with its own writes scope lost the tools: %v", got)
 	}
 }
 
@@ -217,6 +258,12 @@ func TestWritesGoThroughTheAPIAndConfirm(t *testing.T) {
 	if _, ok := call(t, cs, "undo", map[string]any{"workspace": "main"}); !ok {
 		t.Fatal("undo refused")
 	}
+	if out, ok := call(t, cs, "redo", map[string]any{"workspace": "main"}); !ok || !strings.Contains(toJSON(out), "Redid") {
+		t.Fatalf("redo: %v", out)
+	}
+	if out, ok := call(t, cs, "redo", map[string]any{"workspace": "main"}); ok {
+		t.Fatalf("a second redo has nothing to put back: %v", out)
+	}
 	for _, args := range []map[string]any{{"workspace": "main", "to": 1}, {"workspace": "main", "to": 1, "confirm": false}} {
 		if out, ok := call(t, cs, "rollback", args); ok || !strings.Contains(toJSON(out), "confirm") {
 			t.Fatalf("rollback without confirm %v: %v", args, out)
@@ -238,7 +285,7 @@ func TestAPIErrorsCarryTheServersMessage(t *testing.T) {
 	if ok || !strings.Contains(toJSON(out), "404") {
 		t.Fatalf("missing workspace: %v", out)
 	}
-	dead := NewAPI("http://127.0.0.1:1", "x")
+	dead := NewAPI("http://127.0.0.1:1", rand.Text())
 	if err := dead.get(context.Background(), "workspaces", nil); err == nil || !strings.Contains(err.Error(), "browser-foreman serve") {
 		t.Fatalf("server down: %v", err)
 	}
@@ -326,7 +373,7 @@ func TestInProcessNeedsNoRunningServer(t *testing.T) {
 		t.Fatalf("the rename did not land: %v", out)
 	}
 	// The token still matters: a wrong one is refused, as over the network.
-	bad := InProcess(a.handler, "127.0.0.1:8765", "wrong")
+	bad := InProcess(a.handler, "127.0.0.1:8765", rand.Text())
 	if err := bad.get(context.Background(), "workspaces", &struct{}{}); err == nil {
 		t.Fatal("a wrong token was let in")
 	}

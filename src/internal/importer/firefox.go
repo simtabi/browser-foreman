@@ -109,14 +109,21 @@ func readPlaces(db string) (store.Tree, error) {
 		return store.Tree{}, err
 	}
 	var id ids
+	// filled holds the folders already read: a damaged file can make a folder its own parent or repeat an id, and
+	// reading such a folder again would expand every path through the cycle.
+	filled := map[int64]bool{}
 	var fill func(f *store.Node, parent int64, depth int)
 	fill = func(f *store.Node, parent int64, depth int) {
-		if depth > 60 {
+		if depth > 60 || filled[parent] {
 			return
 		}
+		filled[parent] = true
 		for _, r := range kids[parent] {
 			switch {
 			case r.typ == 2:
+				if filled[r.id] {
+					continue
+				}
 				sub := &store.Node{ID: id.next(), Kind: store.KindFolder, Title: clean(r.title), Added: r.added / 1_000_000}
 				fill(sub, r.id, depth+1)
 				f.Children = append(f.Children, sub)

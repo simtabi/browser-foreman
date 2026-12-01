@@ -30,8 +30,7 @@ func (s *JSONStore) AddSource(_ context.Context, wsID string, src Source, body [
 	if err := ValidID(src.ID); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	if _, err := os.Stat(s.wsDir(wsID)); err != nil {
 		return ErrNotFound
 	}
@@ -60,8 +59,7 @@ func (s *JSONStore) SourceList(_ context.Context, wsID string) ([]Source, error)
 	if err := ValidID(wsID); err != nil {
 		return nil, err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	return s.readSources(wsID)
 }
 
@@ -69,8 +67,7 @@ func (s *JSONStore) SourceBody(_ context.Context, wsID, id string) ([]byte, erro
 	if ValidID(wsID) != nil || ValidID(id) != nil {
 		return nil, ErrNotFound
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	b, err := os.ReadFile(filepath.Join(s.sourcesDir(wsID), id+".bin"))
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, ErrNotFound

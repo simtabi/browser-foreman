@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -38,6 +39,26 @@ func (t *tools) allowJob(req *mcp.CallToolRequest, j ai.Job) error {
 	return outOfScope(who, "answer a "+j.Kind+" job for "+strings.Join([]string{j.Workspace, j.Folder}, "/"))
 }
 
+// claim takes up to max jobs for the client. A client scoped to folders names the waiting jobs it may answer, so it
+// never holds one for the lease that it would then be refused.
+func (t *tools) claim(ctx context.Context, req *mcp.CallToolRequest, max int, out any) error {
+	body := map[string]any{"max": max, "by": clientName(req)}
+	if sc, _ := t.scopeFor(req); len(sc.Folders) > 0 {
+		var list struct{ Jobs []ai.Job }
+		if err := t.api.get(ctx, "ai/jobs?waiting=1", &list); err != nil { // every job that can be taken, not the newest 100
+			return err
+		}
+		ids := []string{}
+		for _, j := range list.Jobs {
+			if t.allowJob(req, j) == nil {
+				ids = append(ids, j.ID)
+			}
+		}
+		body["ids"] = ids
+	}
+	return t.api.do(ctx, "POST", "ai/jobs/next", body, out)
+}
+
 type nextIn struct {
 	Max int `json:"max,omitempty" jsonschema:"jobs to take, 1-5; 1 when left out"`
 }
@@ -57,7 +78,7 @@ func (t *tools) nextJobs(ctx context.Context, req *mcp.CallToolRequest, in nextI
 		return nil, Untrusted{}, outOfScope(who, "take AI jobs, whose answers change bookmarks")
 	}
 	var out nextOut
-	if err := t.api.do(ctx, "POST", "ai/jobs/next", map[string]any{"max": in.Max, "by": clientName(req)}, &out); err != nil {
+	if err := t.claim(ctx, req, in.Max, &out); err != nil {
 		return nil, Untrusted{}, err
 	}
 	out.Guide = answerGuide
@@ -91,7 +112,7 @@ func (t *tools) submit(ctx context.Context, req *mcp.CallToolRequest, in submitI
 		return nil, Untrusted{}, err
 	}
 	var out map[string]any
-	err = t.api.do(ctx, "POST", "ai/jobs/"+in.ID+"/results", map[string]any{"results": in.Results, "by": clientName(req)}, &out)
+	err = t.api.do(ctx, "POST", "ai/jobs/"+url.PathEscape(in.ID)+"/results", map[string]any{"results": in.Results, "by": clientName(req)}, &out)
 	return nil, wrap(out), err
 }
 
@@ -121,7 +142,7 @@ func (t *tools) runJobs(ctx context.Context, req *mcp.CallToolRequest, in runIn)
 		in.Max = 3
 	}
 	var next nextOut
-	if err := t.api.do(ctx, "POST", "ai/jobs/next", map[string]any{"max": in.Max, "by": clientName(req)}, &next); err != nil {
+	if err := t.claim(ctx, req, in.Max, &next); err != nil {
 		return nil, Untrusted{}, err
 	}
 	out := runOut{Done: []string{}}
@@ -153,7 +174,7 @@ func (t *tools) runJobs(ctx context.Context, req *mcp.CallToolRequest, in runIn)
 			continue
 		}
 		var done map[string]any
-		if err := t.api.do(ctx, "POST", "ai/jobs/"+j.ID+"/results", map[string]any{"results": results, "by": clientName(req) + " (sampling)"}, &done); err != nil {
+		if err := t.api.do(ctx, "POST", "ai/jobs/"+url.PathEscape(j.ID)+"/results", map[string]any{"results": results, "by": clientName(req) + " (sampling)"}, &done); err != nil {
 			out.Failed = append(out.Failed, j.ID+": "+err.Error())
 			continue
 		}

@@ -82,6 +82,9 @@ func (s *Server) commit(w http.ResponseWriter, r *http.Request, x store.Workspac
 // commitWith is commit, adding extra's keys to the answer; after, when set, runs once the entry is stored and before
 // the answer is written.
 func (s *Server) commitWith(w http.ResponseWriter, r *http.Request, x store.Workspace, saw int, given bool, viaHeader bool, c store.Change, events []edit.Event, kind string, extra map[string]any, after func(store.Entry) error) {
+	if c.By == "" {
+		c.By = by(r)
+	}
 	b := x.Head
 	if given {
 		b = saw
@@ -96,7 +99,11 @@ func (s *Server) commitWith(w http.ResponseWriter, r *http.Request, x store.Work
 		if viaHeader {
 			code = http.StatusPreconditionFailed
 		}
-		writeErr(w, code, fmt.Sprintf("the workspace is at %d now, not %d: reload and try again", x.Head, b))
+		head := x.Head
+		if now, err := s.Data.Workspace(r.Context(), x.ID); err == nil {
+			head = now.Head // where it is now: another change may have landed since x was read
+		}
+		writeErr(w, code, fmt.Sprintf("the workspace is at %d now, not %d: reload and try again", head, b))
 		return
 	}
 	if err != nil {
@@ -320,13 +327,17 @@ func (s *Server) undoRedo(op string) http.HandlerFunc {
 		if op == "redo" {
 			run, kind = store.Redo, "redone"
 		}
-		e, err := run(r.Context(), s.Data, x.ID, s.Now())
+		e, err := run(r.Context(), s.Data, x.ID, by(r), s.Now())
 		if errors.Is(err, store.ErrLocked) {
 			writeErr(w, http.StatusLocked, err.Error())
 			return
 		}
 		if errors.Is(err, store.ErrNothing) {
 			writeErr(w, 409, err.Error())
+			return
+		}
+		if errors.Is(err, store.ErrConflict) { // another change landed while this one was being made
+			writeErr(w, 409, "the workspace changed while this was "+kind+": reload and try again")
 			return
 		}
 		if err != nil {
@@ -443,6 +454,12 @@ func (s *Server) putTree(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	s.saveTree(w, r, x, saw, given, prev, next)
+}
+
+// saveTree records next as the workspace's newest tree, with the events that take prev to it; nothing is recorded
+// when they are the same (200, entry null).
+func (s *Server) saveTree(w http.ResponseWriter, r *http.Request, x store.Workspace, saw int, given bool, prev, next store.Tree) {
 	events, err := edit.Diff(prev, next)
 	if edit.IsRefusal(err) {
 		writeErr(w, 400, err.Error())
@@ -482,6 +499,8 @@ func (s *Server) updateWorkspace(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	s.meta.Lock() // read, change and write as one step: see Server.meta
+	defer s.meta.Unlock()
 	x, ok := s.workspace(w, r)
 	if !ok {
 		return

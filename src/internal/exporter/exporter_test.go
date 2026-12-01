@@ -2,9 +2,11 @@ package exporter
 
 import (
 	"bytes"
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"github.com/simtabi/browser-foreman/src/internal/chromefile"
 	"github.com/simtabi/browser-foreman/src/internal/importer"
 	"github.com/simtabi/browser-foreman/src/internal/store"
 )
@@ -83,5 +85,24 @@ func TestChromeFoldsStrayTopFoldersIntoOther(t *testing.T) {
 	other := back.Root.Children[1]
 	if other.Title != "Other bookmarks" || other.Children[len(other.Children)-1].Title != "Imported from Safari" {
 		t.Fatal(shape(back.Root, false))
+	}
+}
+
+// The export carries Chromium's own checksum, so Chrome loads it as a Bookmarks file without calling it damaged.
+func TestChromeExportCarriesChromiumsChecksum(t *testing.T) {
+	var buf bytes.Buffer
+	if err := Chrome(&buf, sample()); err != nil {
+		t.Fatal(err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(buf.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	want, err := chromefile.Checksum(doc["roots"].(map[string]any))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := doc["checksum"].(string); got != want || len(got) != 32 {
+		t.Fatalf("checksum %q, want %q", got, want)
 	}
 }

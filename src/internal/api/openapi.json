@@ -1171,6 +1171,38 @@
             "description": "The head you last saw (the workspace's ETag); a stale one answers 412"
           }
         ]
+      },
+      "patch": {
+        "summary": "Save only what changed since the head in If-Match; the server rebuilds the whole tree and records it as a PUT would",
+        "tags": [
+          "Bookmarks"
+        ],
+        "x-role": "editor",
+        "description": "Body: {root, nodes: [{id, kind, title, url?, note?, added?, rating?, tags?, children?: [ids]}], trash?, count}. If-Match is required (428 without it, 412 when stale). A patch that does not fit the saved tree answers 422: send the whole tree with PUT instead.",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The head the patch was made against; required"
+          }
+        ]
       }
     },
     "/api/v1/linkchecks": {
@@ -1367,6 +1399,32 @@
     "/api/v1/settings/fields": {
       "get": {
         "summary": "Every setting: value (never a secret's), where it comes from, whether the page may change it",
+        "tags": [
+          "Server"
+        ],
+        "x-role": "owner",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        }
+      }
+    },
+    "/api/v1/mcp/clients": {
+      "get": {
+        "summary": "Where this program's MCP server is registered with Claude (a project's .mcp.json given by ?dir=, Claude Code, the desktop app), and mcp.enabled and mcp.writes",
+        "tags": [
+          "Server"
+        ],
+        "x-role": "owner",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        }
+      },
+      "post": {
+        "summary": "Register or unregister it in one place: {target: folder|code|desktop, action: register|unregister, writes, dir}; a file is copied before it changes, and only the bookmarks entry is touched",
         "tags": [
           "Server"
         ],
@@ -2248,6 +2306,80 @@
           }
         },
         "description": "Body: {browser}. The page is the fixed one for that browser."
+      }
+    },
+    "/api/v1/local/links": {
+      "post": {
+        "summary": "A one-time link to the page (local mode): it works once, within two minutes, and signs in the browser that opens it",
+        "tags": [
+          "Server"
+        ],
+        "x-role": "owner",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        }
+      }
+    },
+    "/api/v1/extension/pages": {
+      "post": {
+        "summary": "Save the page a tab shows into a workspace",
+        "tags": [
+          "Extension"
+        ],
+        "x-role": "extension",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        },
+        "description": "Body: {workspace, url, title, picture?}; picture is a JPEG or PNG data URL up to 8 MB. Adds one bookmark to the top folder \"Saved from <browser>\"; 201 with the entry, or 200 {already, node} when the workspace holds the address."
+      }
+    },
+    "/api/v1/extension/link": {
+      "get": {
+        "summary": "What is known about one address, for the toolbar badge",
+        "tags": [
+          "Extension"
+        ],
+        "x-role": "extension",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        },
+        "description": "Query: url. {status, confirmed, archive, checked}, or {status: \"unchecked\"}."
+      }
+    },
+    "/api/v1/extension/sync": {
+      "post": {
+        "summary": "Merge the browser's bookmarks with the workspace kept in sync",
+        "tags": [
+          "Extension"
+        ],
+        "x-role": "extension",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        },
+        "description": "Body: {workspace, base, changed, nodes}. base 0 is the last entry the browser and the workspace agreed on. Answers {tree, conflicts, removed} with the entry made, or seq when nothing changed."
+      }
+    },
+    "/api/v1/extension/sync/adopt": {
+      "post": {
+        "summary": "Give the workspace the browser's ids after a merge is written into it",
+        "tags": [
+          "Extension"
+        ],
+        "x-role": "extension",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        },
+        "description": "Body: {workspace, seq, nodes}. What the browser made when merge entry seq was written into it takes the browser's new ids, on the workspace as it is now."
       }
     }
   }

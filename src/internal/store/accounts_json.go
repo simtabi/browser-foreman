@@ -45,8 +45,7 @@ func (s *JSONStore) CreateUser(_ context.Context, u User) error {
 	if err := ValidID(u.Name); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[User](s.accountsFile("users"))
 	if err != nil {
 		return err
@@ -59,8 +58,7 @@ func (s *JSONStore) CreateUser(_ context.Context, u User) error {
 }
 
 func (s *JSONStore) User(_ context.Context, name string) (User, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[User](s.accountsFile("users"))
 	if err != nil {
 		return User{}, err
@@ -73,8 +71,7 @@ func (s *JSONStore) User(_ context.Context, name string) (User, error) {
 }
 
 func (s *JSONStore) Users(_ context.Context) ([]User, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[User](s.accountsFile("users"))
 	if err != nil {
 		return nil, err
@@ -88,8 +85,7 @@ func (s *JSONStore) Users(_ context.Context) ([]User, error) {
 }
 
 func (s *JSONStore) UpdateUser(_ context.Context, u User) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[User](s.accountsFile("users"))
 	if err != nil {
 		return err
@@ -102,8 +98,7 @@ func (s *JSONStore) UpdateUser(_ context.Context, u User) error {
 }
 
 func (s *JSONStore) DeleteUser(_ context.Context, name string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	users, err := readMap[User](s.accountsFile("users"))
 	if err != nil {
 		return err
@@ -140,8 +135,7 @@ func (s *JSONStore) DeleteUser(_ context.Context, name string) error {
 }
 
 func (s *JSONStore) CreateToken(_ context.Context, t Token) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[Token](s.accountsFile("tokens"))
 	if err != nil {
 		return err
@@ -154,8 +148,7 @@ func (s *JSONStore) CreateToken(_ context.Context, t Token) error {
 }
 
 func (s *JSONStore) TokenByHash(_ context.Context, hash string) (Token, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[Token](s.accountsFile("tokens"))
 	if err != nil {
 		return Token{}, err
@@ -169,8 +162,7 @@ func (s *JSONStore) TokenByHash(_ context.Context, hash string) (Token, error) {
 }
 
 func (s *JSONStore) Tokens(_ context.Context, user string) ([]Token, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[Token](s.accountsFile("tokens"))
 	if err != nil {
 		return nil, err
@@ -186,8 +178,7 @@ func (s *JSONStore) Tokens(_ context.Context, user string) ([]Token, error) {
 }
 
 func (s *JSONStore) TouchToken(_ context.Context, id string, at time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[Token](s.accountsFile("tokens"))
 	if err != nil {
 		return err
@@ -202,8 +193,7 @@ func (s *JSONStore) TouchToken(_ context.Context, id string, at time.Time) error
 }
 
 func (s *JSONStore) RevokeToken(_ context.Context, id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[Token](s.accountsFile("tokens"))
 	if err != nil {
 		return err
@@ -216,8 +206,7 @@ func (s *JSONStore) RevokeToken(_ context.Context, id string) error {
 }
 
 func (s *JSONStore) CreateSession(_ context.Context, x Session) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[Session](s.accountsFile("sessions"))
 	if err != nil {
 		return err
@@ -233,8 +222,7 @@ func (s *JSONStore) CreateSession(_ context.Context, x Session) error {
 }
 
 func (s *JSONStore) SessionByHash(_ context.Context, hash string, now time.Time) (Session, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[Session](s.accountsFile("sessions"))
 	if err != nil {
 		return Session{}, err
@@ -247,8 +235,7 @@ func (s *JSONStore) SessionByHash(_ context.Context, hash string, now time.Time)
 }
 
 func (s *JSONStore) DeleteSession(_ context.Context, hash string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[Session](s.accountsFile("sessions"))
 	if err != nil {
 		return err
@@ -258,8 +245,7 @@ func (s *JSONStore) DeleteSession(_ context.Context, hash string) error {
 }
 
 func (s *JSONStore) DeleteSessions(_ context.Context, user, keep string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	defer s.lock()()
 	m, err := readMap[Session](s.accountsFile("sessions"))
 	if err != nil {
 		return err

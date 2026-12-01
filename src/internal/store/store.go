@@ -49,6 +49,13 @@ const (
 	KindBookmark = "bookmark"
 )
 
+// The ids an imported bookmarks HTML file gives the folders it marks as a browser's roots (PERSONAL_TOOLBAR_FOLDER,
+// UNFILED_BOOKMARKS_FOLDER), so write-back and export find them whatever language their titles are in.
+const (
+	BarFolderID   = "html-toolbar"
+	OtherFolderID = "html-unfiled"
+)
+
 // Tree is a workspace's bookmarks: an unnamed root folder holding the browser roots (Bookmarks Bar, Other bookmarks…),
 // and the Trash: what was removed, with where it came from, so it can go back. An empty Trash is left out of the JSON,
 // so trees stored before the Trash existed keep their content hash.
@@ -177,6 +184,7 @@ type Entry struct {
 	Snap    string    `json:"snap"`             // the tree afterwards, by content hash
 	Undid   int       `json:"undid,omitempty"`  // undo: the entry it took back
 	Redone  int       `json:"redone,omitempty"` // redo: the entry it put back
+	By      string    `json:"by,omitempty"`     // who made it: a user name, "user (token name)", or the program (cli, mcp, ai)
 }
 
 // Change is what a caller asks to record.
@@ -186,6 +194,7 @@ type Change struct {
 	Tree    Tree
 	Undid   int
 	Redone  int
+	By      string
 }
 
 // TabSnapshot is the open windows and tabs at one moment, as the browsers reported them.
@@ -245,13 +254,19 @@ func ValidID(id string) error {
 	return nil
 }
 
-// Open returns the driver the configuration names, keeping its data under dir.
-func Open(driver, dir string) (Store, error) {
+// Open returns the driver the configuration names: json and sqlite keep their data under dir, postgres in the
+// database dsn names.
+func Open(driver, dir, dsn string) (Store, error) {
 	switch driver {
 	case "json":
 		return OpenJSON(dir)
 	case "sqlite":
 		return OpenSQLite(dir)
+	case "postgres":
+		if dsn == "" {
+			return nil, fmt.Errorf("storage driver postgres needs BROFO_STORAGE_DSN, its connection string")
+		}
+		return OpenPostgres(dsn)
 	}
-	return nil, fmt.Errorf("storage driver %q: use sqlite or json", driver)
+	return nil, fmt.Errorf("storage driver %q: use sqlite, json or postgres", driver)
 }

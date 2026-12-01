@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/simtabi/browser-foreman/src/internal/atomicfile"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -25,6 +26,9 @@ type aiState struct {
 	loaded bool
 	jobs   map[string]*ai.Job
 	order  []string
+	// finishing holds the jobs whose answer is being checked and written: a second answer to one of them (a provider
+	// and an MCP client both answering) is refused instead of applied twice.
+	finishing map[string]bool
 }
 
 // aiLock takes the queue, reading it from ai-jobs.json the first time, so jobs outlive a restart.
@@ -68,10 +72,7 @@ func (s *Server) aiSaveUnlock() {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return
 	}
-	tmp := path + ".tmp"
-	if os.WriteFile(tmp, b, 0o600) == nil {
-		_ = os.Rename(tmp, path)
-	}
+	_ = atomicfile.Write(path, b, 0o600)
 }
 
 func (s *Server) aiFile() string {
@@ -144,6 +145,7 @@ func (s *Server) createAIJobs(w http.ResponseWriter, r *http.Request) {
 	for _, j := range jobs {
 		s.ai.add(j)
 	}
+	created := summaries(jobs) // taken under the lock: once runJobs starts it changes these jobs
 	s.aiSaveUnlock()
 	answeredBy := "an MCP client: it calls next_ai_jobs, or use the process-queue prompt"
 	if p := s.provider(); p != nil {
@@ -151,7 +153,7 @@ func (s *Server) createAIJobs(w http.ResponseWriter, r *http.Request) {
 		go s.runJobs(context.WithoutCancel(r.Context()), jobs)
 	}
 	_, _ = s.Bus.Publish("ai.jobs.created", map[string]any{"workspace": in.Workspace, "kind": in.Kind, "jobs": len(jobs)})
-	writeJSON(w, 201, map[string]any{"jobs": summaries(jobs), "answered_by": answeredBy})
+	writeJSON(w, 201, map[string]any{"jobs": created, "answered_by": answeredBy})
 }
 
 // buildJobs splits what in asks for into jobs of ai.MaxItems bookmarks or ai.MaxGroups groups.
@@ -296,7 +298,10 @@ func (s *Server) runJobs(ctx context.Context, jobs []*ai.Job) {
 			s.aiSaveUnlock()
 			continue
 		}
-		res, err := p.Answer(ctx, snap)
+		// Answered within the lease, or not at all: past it an MCP client may take the job too.
+		actx, cancel := context.WithTimeout(ctx, jobLease-time.Minute)
+		res, err := p.Answer(actx, snap)
+		cancel()
 		if err != nil {
 			s.failJob(j, err)
 			continue
@@ -307,6 +312,10 @@ func (s *Server) runJobs(ctx context.Context, jobs []*ai.Job) {
 
 func (s *Server) failJob(j *ai.Job, err error) {
 	s.aiLock()
+	if j.State == ai.Done { // answered meanwhile: a late failure (a provider timing out) does not undo that
+		s.ai.mu.Unlock()
+		return
+	}
 	j.State, j.Error, j.Finished = ai.Failed, err.Error(), s.Now().UTC()
 	s.aiSaveUnlock()
 	_, _ = s.Bus.Publish("ai.job.failed", map[string]any{"id": j.ID, "workspace": j.Workspace, "error": err.Error()})
@@ -320,12 +329,21 @@ func (s *Server) finishJob(ctx context.Context, id string, res ai.Results, by st
 		s.ai.mu.Unlock()
 		return errNoJob
 	}
-	if j.State == ai.Done {
+	if j.State == ai.Done || s.ai.finishing[id] {
 		s.ai.mu.Unlock()
 		return errors.New("that job is answered already")
 	}
+	if s.ai.finishing == nil {
+		s.ai.finishing = map[string]bool{}
+	}
+	s.ai.finishing[id] = true // claimed: until this returns, any other answer is refused
 	snap := *j
 	s.ai.mu.Unlock()
+	defer func() {
+		s.ai.mu.Lock()
+		delete(s.ai.finishing, id)
+		s.ai.mu.Unlock()
+	}()
 	checked, err := ai.Check(snap, res)
 	if err != nil {
 		s.failJob(j, err)
@@ -399,7 +417,7 @@ func (s *Server) applyResults(ctx context.Context, j ai.Job, r ai.Results) (stor
 	if err != nil {
 		return store.Entry{}, err
 	}
-	e, err := s.Data.Commit(ctx, x.ID, x.Head, store.Change{Op: "edit", Summary: summary, Tree: next}, s.Now())
+	e, err := s.Data.Commit(ctx, x.ID, x.Head, store.Change{Op: "edit", Summary: summary, Tree: next, By: "ai"}, s.Now())
 	if err != nil {
 		return store.Entry{}, err
 	}
@@ -438,10 +456,22 @@ func summaries(jobs []*ai.Job) []jobSummary {
 	return out
 }
 
-func (s *Server) listAIJobs(w http.ResponseWriter, _ *http.Request) {
+// listAIJobs lists the 100 newest jobs; with ?waiting=1, every job that can be taken now (pending, or working with
+// its lease run out), however old, oldest first, as next takes them.
+func (s *Server) listAIJobs(w http.ResponseWriter, r *http.Request) {
 	s.aiLock()
 	defer s.ai.mu.Unlock()
 	var jobs []*ai.Job
+	if r.URL.Query().Get("waiting") == "1" {
+		now := s.Now()
+		for _, id := range s.ai.order {
+			if j := s.ai.jobs[id]; j.State == ai.Pending || (j.State == ai.Working && now.After(j.Lease)) {
+				jobs = append(jobs, j)
+			}
+		}
+		writeJSON(w, 200, map[string]any{"jobs": summaries(jobs)})
+		return
+	}
 	for i := len(s.ai.order) - 1; i >= 0 && len(jobs) < 100; i-- {
 		jobs = append(jobs, s.ai.jobs[s.ai.order[i]])
 	}
@@ -451,8 +481,9 @@ func (s *Server) listAIJobs(w http.ResponseWriter, _ *http.Request) {
 // nextAIJobs hands out pending jobs (and ones whose lease ran out) to whoever answers them, such as an MCP client.
 func (s *Server) nextAIJobs(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		Max int    `json:"max"`
-		By  string `json:"by"`
+		Max int      `json:"max"`
+		By  string   `json:"by"`
+		IDs []string `json:"ids"` // when given, only these jobs may be taken: a folder-scoped client names those it may answer
 	}
 	if !decode(w, r, &in) {
 		return
@@ -461,6 +492,10 @@ func (s *Server) nextAIJobs(w http.ResponseWriter, r *http.Request) {
 		in.Max = 1
 	}
 	in.Max = min(in.Max, 5)
+	only := map[string]bool{}
+	for _, id := range in.IDs {
+		only[id] = true
+	}
 	now := s.Now()
 	s.aiLock()
 	var out []ai.Job
@@ -468,6 +503,9 @@ func (s *Server) nextAIJobs(w http.ResponseWriter, r *http.Request) {
 		j := s.ai.jobs[id]
 		if len(out) == in.Max {
 			break
+		}
+		if in.IDs != nil && !only[id] {
+			continue
 		}
 		if j.State == ai.Pending || (j.State == ai.Working && now.After(j.Lease)) {
 			j.State, j.Lease, j.By = ai.Working, now.Add(jobLease), in.By
