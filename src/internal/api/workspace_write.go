@@ -454,6 +454,12 @@ func (s *Server) putTree(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	s.saveTree(w, r, x, saw, given, prev, next)
+}
+
+// saveTree records next as the workspace's newest tree, with the events that take prev to it; nothing is recorded
+// when they are the same (200, entry null).
+func (s *Server) saveTree(w http.ResponseWriter, r *http.Request, x store.Workspace, saw int, given bool, prev, next store.Tree) {
 	events, err := edit.Diff(prev, next)
 	if edit.IsRefusal(err) {
 		writeErr(w, 400, err.Error())
