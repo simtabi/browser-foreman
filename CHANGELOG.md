@@ -7,6 +7,7 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Added
 
+- The MCP server has a `redo` tool, the partner of `undo`; a folder-scoped client cannot use it.
 - `server.hosts`: in accounts mode, the names the server answers to; any other Host is refused, which closes DNS
   rebinding there too. Empty (the default) answers any name, as before.
 - The link re-check card says which outside services a run asks (GitHub, through `gh`, and the Stack Exchange API).

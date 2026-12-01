@@ -253,3 +253,34 @@ func TestAccountsModeAnswersItsConfiguredNames(t *testing.T) {
 		}
 	}
 }
+
+// Archiving is undone by unarchiving: the workspace comes back to the list, with its bookmarks and history.
+func TestUnarchiveBringsAWorkspaceBack(t *testing.T) {
+	h := seeded(t).Handler()
+	_ = send(h, "POST", "/api/v1/workspaces", `{"id":"other","name":"Other"}`)
+	listed := func() bool {
+		var got struct {
+			Workspaces []store.Workspace `json:"workspaces"`
+		}
+		_ = json.Unmarshal(send(h, "GET", "/api/v1/workspaces", "").Body.Bytes(), &got)
+		for _, w := range got.Workspaces {
+			if w.ID == "main" {
+				return !w.Archived
+			}
+		}
+		return false
+	}
+	before := send(h, "GET", "/api/v1/workspaces/main/history", "").Body.String()
+	if w := send(h, "PATCH", "/api/v1/workspaces/main", `{"archived":true}`); w.Code != 200 || listed() {
+		t.Fatalf("archive: %d %s", w.Code, w.Body)
+	}
+	if w := send(h, "PATCH", "/api/v1/workspaces/main", `{"archived":false}`); w.Code != 200 || !listed() {
+		t.Fatalf("unarchive: %d %s", w.Code, w.Body)
+	}
+	if after := send(h, "GET", "/api/v1/workspaces/main/history", "").Body.String(); after != before {
+		t.Fatal("archiving and unarchiving changed the history")
+	}
+	if tr, _ := tree(t, h); tr.Root == nil {
+		t.Fatal("unarchived workspace has no bookmarks")
+	}
+}

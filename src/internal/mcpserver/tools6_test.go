@@ -148,6 +148,7 @@ func TestWriteScopesByFolderAndClient(t *testing.T) {
 		{"move_bookmarks", map[string]any{"workspace": "main", "ids": []string{"b1"}, "to_folder": "Other bookmarks"}}, // out of it
 		{"add_bookmark", map[string]any{"workspace": "main", "url": "https://x.example/", "folder": "Bookmarks Bar"}},
 		{"undo", map[string]any{"workspace": "main"}},
+		{"redo", map[string]any{"workspace": "main"}},
 	} {
 		if out, ok := call(t, cc, c.tool, c.args); ok || !strings.Contains(out["error"].(string), "not allowed") {
 			t.Errorf("%s %v: %v", c.tool, c.args, out)

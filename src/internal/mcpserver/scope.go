@@ -111,7 +111,7 @@ func paths(t store.Tree) map[string]string {
 
 // allowWrite checks a write against the caller's scope: writes at all, then each node changed (ids) lying strictly
 // inside an allowed folder, and the folder written into (to, a path; "" for none) being one or inside one.
-// wholeWorkspace marks a write that can touch anything (undo, rollback, put back), which a folder scope refuses.
+// wholeWorkspace marks a write that can touch anything (undo, redo, rollback, put back), which a folder scope refuses.
 func (t *tools) allowWrite(ctx context.Context, req *mcp.CallToolRequest, workspace string, ids []string, to string, wholeWorkspace bool) error {
 	sc, who := t.scopeFor(req)
 	if !sc.Writes {
@@ -121,7 +121,7 @@ func (t *tools) allowWrite(ctx context.Context, req *mcp.CallToolRequest, worksp
 		return nil
 	}
 	if wholeWorkspace {
-		return outOfScope(who, "undo, roll back or put back: those can change anything, and it may change only "+strings.Join(sc.Folders, ", "))
+		return outOfScope(who, "undo, redo, roll back or put back: those can change anything, and it may change only "+strings.Join(sc.Folders, ", "))
 	}
 	if to != "" && !inside(to, sc.Folders) {
 		return outOfScope(who, "write into "+to)

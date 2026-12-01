@@ -136,8 +136,8 @@ func TestToolListIsPinned(t *testing.T) {
 	if got, want := names(t, rw), sorted(ReadTools, WriteTools); !slices.Equal(got, want) {
 		t.Fatalf("tools with writes %v, want %v", got, want)
 	}
-	if len(ReadTools) != 14 || len(WriteTools) != 13 {
-		t.Fatalf("pinned %d read and %d write tools, want 14 and 13", len(ReadTools), len(WriteTools))
+	if len(ReadTools) != 14 || len(WriteTools) != 14 {
+		t.Fatalf("pinned %d read and %d write tools, want 14 and 14", len(ReadTools), len(WriteTools))
 	}
 }
 
@@ -257,6 +257,12 @@ func TestWritesGoThroughTheAPIAndConfirm(t *testing.T) {
 	}
 	if _, ok := call(t, cs, "undo", map[string]any{"workspace": "main"}); !ok {
 		t.Fatal("undo refused")
+	}
+	if out, ok := call(t, cs, "redo", map[string]any{"workspace": "main"}); !ok || !strings.Contains(toJSON(out), "Redid") {
+		t.Fatalf("redo: %v", out)
+	}
+	if out, ok := call(t, cs, "redo", map[string]any{"workspace": "main"}); ok {
+		t.Fatalf("a second redo has nothing to put back: %v", out)
 	}
 	for _, args := range []map[string]any{{"workspace": "main", "to": 1}, {"workspace": "main", "to": 1, "confirm": false}} {
 		if out, ok := call(t, cs, "rollback", args); ok || !strings.Contains(toJSON(out), "confirm") {

@@ -84,7 +84,7 @@ Under a folder scope:
 - a bookmark or folder can be changed only when it lies inside an allowed folder, and a write into a folder (moving,
   adding, saving tabs) only goes into an allowed folder or one inside it;
 - an allowed folder itself cannot be moved, renamed or trashed;
-- `undo`, `rollback` and `put_back` are refused, because each can change anything in the workspace.
+- `undo`, `redo`, `rollback` and `put_back` are refused, because each can change anything in the workspace.
 
 A refused write changes nothing and says which folder it tried and where to change the scope. The name a client
 reports is not proof of who it is: the scope keeps a well-meaning assistant to its part, and is no defence against a
@@ -120,6 +120,7 @@ program that lies about its name. Only programs you start reach the server, on s
 | `trash` | moves items to the workspace's Trash; needs `confirm: true` |
 | `put_back` | puts items back from the Trash, each where it came from |
 | `undo` | takes back the last change |
+| `redo` | puts back the last change `undo` took back |
 | `rollback` | makes an older history entry the newest; needs `confirm: true` |
 | `save_tabs_as_bookmarks` | saves links, or one window of a tab snapshot (`snapshot`, `browser`, `window`), as a new folder of bookmarks |
 | `refresh_links` | re-checks some bookmarks (`ids`), a folder's links or the workspace's, and waits up to two minutes for the counts |

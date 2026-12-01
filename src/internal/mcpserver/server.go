@@ -46,7 +46,7 @@ type Options struct {
 // ReadTools and WriteTools are the tools' names, in the order they are added; a test pins them.
 var (
 	ReadTools  = []string{"list_workspaces", "search_bookmarks", "read_folder", "get_history", "export_workspace", "list_tab_snapshots", "read_tab_snapshot", "open_tabs_now", "get_preview", "health_report", "find_duplicates", "stats", "smart_folders", "open_smart_folder"}
-	WriteTools = []string{"move_bookmarks", "rename", "trash", "put_back", "undo", "rollback", "save_tabs_as_bookmarks", "refresh_links", "label_bookmarks", "add_bookmark", "next_ai_jobs", "submit_ai_results", "run_ai_jobs"}
+	WriteTools = []string{"move_bookmarks", "rename", "trash", "put_back", "undo", "redo", "rollback", "save_tabs_as_bookmarks", "refresh_links", "label_bookmarks", "add_bookmark", "next_ai_jobs", "submit_ai_results", "run_ai_jobs"}
 )
 
 var (
@@ -139,6 +139,7 @@ func (t *tools) addWrites(s *mcp.Server) {
 	mcp.AddTool(s, &mcp.Tool{Name: "trash", Description: "Move bookmarks or folders (by id) to the workspace's Trash, where put_back or undo brings them back. Needs confirm: true.", Annotations: writes("Move to the Trash", true)}, t.trash)
 	mcp.AddTool(s, &mcp.Tool{Name: "put_back", Description: "Put items (by id) back from the Trash, each where it came from.", Annotations: writes("Put back from the Trash", false)}, t.putBack)
 	mcp.AddTool(s, &mcp.Tool{Name: "undo", Description: "Take back the workspace's last change, as a new history entry.", Annotations: writes("Undo", false)}, t.undo)
+	mcp.AddTool(s, &mcp.Tool{Name: "redo", Description: "Put back the last change undo took back, as a new history entry; nothing to redo once a new change is made.", Annotations: writes("Redo", false)}, t.redo)
 	mcp.AddTool(s, &mcp.Tool{Name: "rollback", Description: "Make the state after history entry `to` the newest, as a new entry (undo brings today's back). Needs confirm: true.", Annotations: writes("Go back in history", true)}, t.rollback)
 	mcp.AddTool(s, &mcp.Tool{Name: "save_tabs_as_bookmarks", Description: "Save links (url and title), or one window of a tab snapshot (snapshot, browser, window from read_tab_snapshot), as a new folder of bookmarks inside the folder at parent (by path; \"Saved tabs\" when left out). Only web links are kept. One history entry.", Annotations: writes("Save tabs as bookmarks", false)}, t.saveTabs)
 	mcp.AddTool(s, &mcp.Tool{Name: "refresh_links", Description: "Check links again: some bookmarks or folders (ids), one folder (by path), or the whole workspace; and wait up to two minutes for the result: how many are working, moved, dead.", Annotations: &mcp.ToolAnnotations{Title: "Re-check links", DestructiveHint: &no, OpenWorldHint: &yes}}, t.refresh)
@@ -609,6 +610,16 @@ func (t *tools) undo(ctx context.Context, req *mcp.CallToolRequest, in wsIn) (*m
 	}
 	var out changed
 	err := t.api.do(ctx, "POST", ws(in.Workspace)+"/undo", nil, &out)
+	return nil, wrap(out), err
+}
+
+// redo puts back what undo took back; like undo it can change anything, so a folder scope refuses it.
+func (t *tools) redo(ctx context.Context, req *mcp.CallToolRequest, in wsIn) (*mcp.CallToolResult, Untrusted, error) {
+	if err := t.allowWrite(ctx, req, in.Workspace, nil, "", true); err != nil {
+		return nil, Untrusted{}, err
+	}
+	var out changed
+	err := t.api.do(ctx, "POST", ws(in.Workspace)+"/redo", nil, &out)
 	return nil, wrap(out), err
 }
 
