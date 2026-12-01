@@ -246,6 +246,11 @@ type Store interface {
 	Close() error
 }
 
+// validHash says whether h is what Hash returns: 64 lowercase hexadecimal digits.
+func validHash(h string) bool {
+	return len(h) == 64 && strings.Trim(h, "0123456789abcdef") == ""
+}
+
 // ValidID accepts the ids this package uses in file names and keys: letters, digits, '-' and '_', 1–64 long.
 func ValidID(id string) error {
 	if id == "" || len(id) > 64 || strings.Trim(id, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_") != "" {
