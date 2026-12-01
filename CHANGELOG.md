@@ -5,6 +5,25 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Added
+
+- **Browser Foreman.app** for macOS: `make app` (and `make cross` on a Mac) writes `build/macos/Browser Foreman.app`
+  around the universal binary, signed for that Mac. Opening it starts the server in the background when it is not
+  running and opens the page in the default browser; a failure shows as a notification. It is made locally and is
+  not in the release.
+- `browser-foreman launch`, what the app runs: it opens the page, first starting `serve --no-open` in the background
+  (output in `app.log` in the state folder) when no server answers, and waits up to a minute for it.
+- `browser-foreman app bundle --binary … --out …`, which writes the app around any browser-foreman binary.
+- A test that fails when `build/` holds anything but its layout: `targets.txt`, `checksums.txt`, a folder per system
+  with its binaries, and the app in `macos/`.
+
+### Fixed
+
+- A local build (`make build`, `make cross`) is named by its release tag, `v0.3.0-…`; it was named `src/v0.3.0-…`
+  after the Go module's tag on the same commit.
+- `make cross` leaves Finder's `.DS_Store` out of `build/checksums.txt`, where it failed the check as soon as Finder
+  showed the folder.
+
 ## [0.3.0] - 2026-12-01
 
 A security, reliability and hygiene pass over the whole project (the server, the web page, the extension, the tests,

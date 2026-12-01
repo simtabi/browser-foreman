@@ -37,10 +37,14 @@ func newServer(t *testing.T, token string) *Server {
 	checker.Limiter.Default = linkcheck.Rule{Concurrent: 4}
 	checker.Patience = 100 * time.Millisecond // a rate-limited test site is not waited out for minutes
 	bs := &browsers.Service{Platform: &fakeBrowsers{}}
-	return &Server{Cfg: c, Bus: events.New(1000, time.Now), Hooks: st, Data: data, Now: time.Now, Checker: checker,
+	s := &Server{Cfg: c, Bus: events.New(1000, time.Now), Hooks: st, Data: data, Now: time.Now, Checker: checker,
 		Browsers: bs, Tabs: &tabs.Service{Data: data, Browsers: bs, Reader: &fakeTabs{}, Closer: &fakeTabs{}, Now: time.Now},
 		Limit:    auth.NewLimiter(5, 15*time.Minute, 15*time.Minute),
 		Dispatch: &webhooks.Dispatcher{Store: st, Client: http.DefaultClient, Attempts: 1, Backoff: time.Millisecond, Now: time.Now}}
+	// Registered after the temporary folders, so it runs before they are removed: a link check's follow-up lookups
+	// (a scheduled re-check's too) may still be writing to the store when the test returns.
+	t.Cleanup(s.WaitChecks)
+	return s
 }
 
 func do(h http.Handler, method, url, body, host, origin, token string) *httptest.ResponseRecorder {

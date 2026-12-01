@@ -26,9 +26,9 @@ type checkRunner struct {
 	after sync.WaitGroup      // each job's goroutine: its wait, report and follow-up lookups
 }
 
-// waitChecks waits until every link check's goroutine has ended, follow-up lookups included, so nothing writes to
-// the store afterwards. Tests call it before their folders are removed.
-func (s *Server) waitChecks() { s.checks.after.Wait() }
+// WaitChecks waits until every link check's goroutine has ended, follow-up lookups included, so nothing writes to
+// the store afterwards. Tests, here and in mcpserver, call it before their folders are removed.
+func (s *Server) WaitChecks() { s.checks.after.Wait() }
 
 // statBox holds one check's counts with the lock its callbacks hold while counting, so a reader takes a copy under
 // the same lock instead of reading them as they change.

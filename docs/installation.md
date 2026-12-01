@@ -44,6 +44,29 @@ cd ~/src/browser-foreman && make universal
 
 It writes `build/macos/browser-foreman_macos_universal`, plus the two single-architecture builds it is made from.
 
+## The Mac app
+
+```bash
+cd ~/src/browser-foreman && make app
+```
+
+It writes `build/macos/Browser Foreman.app` around the universal binary and signs it for this Mac (an ad-hoc
+signature). Drag it to *Applications* to keep it. Opening it, from Finder, Launchpad or the Dock, runs
+`browser-foreman launch`:
+
+- When Browser Foreman is running, it opens the page in your default browser, signed in, as `browser-foreman open`
+  does.
+- When it is not, it first starts `browser-foreman serve --no-open` in the background, with its output in `app.log`
+  in the state folder, waits for it to answer (up to a minute), then opens the page.
+- A failure shows as a desktop notification, because the app has no window and no Dock icon of its own. The page is
+  where you work, in the browser where its extension is.
+
+Stop the server with `browser-foreman stop`. To start it at every login instead, see
+[Running at login](tools/service.md); the app then only opens the page.
+
+The app is made on your Mac and is not in the release: a downloaded app needs Apple's notarization to open without a
+warning. Make it again after building a new version.
+
 ## Every other platform
 
 ```bash
@@ -51,7 +74,11 @@ cd ~/src/browser-foreman && make cross
 ```
 
 This builds every target in `build/targets.txt` into `build/<os>/browser-foreman_<os>_<arch>` and lists their
-SHA-256 sums in `build/checksums.txt`. Verify them with `cd build && shasum -a 256 -c checksums.txt`.
+SHA-256 sums in `build/checksums.txt`. Verify them with `cd build && shasum -a 256 -c checksums.txt`. On a Mac it also
+makes the universal binary and the app; the app's files are not in `checksums.txt`.
+
+`build/` holds only that: `targets.txt`, `checksums.txt`, a folder per system with its binaries, and the app in
+`macos/`. A test fails when anything else is there.
 
 ## Pin a version
 
