@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
@@ -24,7 +25,7 @@ func editableServer(t *testing.T) (*Server, config.Paths) {
 	t.Helper()
 	s := newServer(t, apiTok)
 	p := config.Paths{Config: t.TempDir(), State: t.TempDir()}
-	if err := os.WriteFile(filepath.Join(p.Config, ".env"), []byte("# mine\nBROFO_API_TOKEN="+apiTok+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(p.Config, ".env"), []byte("# mine\n"+envLine("BROFO_API_TOKEN", apiTok)), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s.ConfigPaths, s.Getenv = p, func(string) string { return "" }
@@ -41,7 +42,11 @@ func TestSettingsEditFromThisComputerOnly(t *testing.T) {
 	s, p := editableServer(t)
 	h := s.Handler()
 	key := rand.Text()
-	body := `{"values":{"OPENAI_API_KEY":"` + key + `","ai.provider":"openai","ai.model":"gpt-x"}}`
+	raw, err := json.Marshal(map[string]any{"values": map[string]string{"OPENAI_API_KEY": key, "ai.provider": "openai", "ai.model": "gpt-x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
 
 	// From another computer: refused, nothing written.
 	r := httptest.NewRequest("PUT", "/api/v1/settings", strings.NewReader(body))
@@ -70,7 +75,7 @@ func TestSettingsEditFromThisComputerOnly(t *testing.T) {
 		t.Fatalf("provider %v", pr)
 	}
 	env, _ := os.ReadFile(filepath.Join(p.Config, ".env"))
-	if !strings.HasPrefix(string(env), "# mine\n") || !strings.Contains(string(env), "OPENAI_API_KEY="+key) {
+	if !strings.HasPrefix(string(env), "# mine\n") || !strings.Contains(string(env), envLine("OPENAI_API_KEY", key)) {
 		t.Fatalf(".env:\n%s", env)
 	}
 	// Listing never shows the key, and says it is set.

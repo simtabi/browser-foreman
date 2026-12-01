@@ -53,7 +53,7 @@ func TestLayersMergeInOrderAndEnvironmentWins(t *testing.T) {
 func TestAnEnvFileOthersCanReadIsRefused(t *testing.T) {
 	dir := t.TempDir()
 	f := filepath.Join(dir, ".env")
-	_ = os.WriteFile(f, []byte("BROFO_API_TOKEN="+rand.Text()+"\n"), 0o644)
+	_ = os.WriteFile(f, []byte(envLine("BROFO_API_TOKEN", rand.Text())), 0o644)
 	if err := os.Chmod(f, 0o644); err != nil {
 		t.Fatal(err)
 	}

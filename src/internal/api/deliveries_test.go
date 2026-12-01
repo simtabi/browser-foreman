@@ -17,7 +17,7 @@ func TestDeliveryLog(t *testing.T) {
 	s.Deliveries = webhooks.NewLog(t.TempDir())
 	s.Dispatch.Log = func(d webhooks.Delivery) { _ = s.Deliveries.Add(d) }
 	h := s.Handler()
-	w := send(h, "POST", "/api/v1/webhooks", `{"url":"`+receiver.URL+`/hook","events":["*"],"secret":"`+hookSecret+`"}`)
+	w := send(h, "POST", "/api/v1/webhooks", webhookJSON(t, receiver.URL+"/hook", hookSecret))
 	var hook struct{ ID string }
 	_ = json.Unmarshal(w.Body.Bytes(), &hook)
 	if w.Code != 201 || hook.ID == "" {

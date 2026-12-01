@@ -43,7 +43,7 @@ func TestAIModelsForSettings(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5"},{"id":"tts-1"}]}`))
 	}))
 	defer up.Close()
-	env := "BROFO_API_TOKEN=" + apiTok + "\nOPENAI_API_KEY=" + key + "\n"
+	env := envLine("BROFO_API_TOKEN", apiTok) + envLine("OPENAI_API_KEY", key)
 	cfg := `{"ai":{"openai_url":"` + up.URL + `"}}`
 	if err := os.WriteFile(filepath.Join(p.Config, ".env"), []byte(env), 0o600); err != nil {
 		t.Fatal(err)

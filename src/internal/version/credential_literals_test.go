@@ -60,14 +60,16 @@ func TestTestsWriteDownNoCredentials(t *testing.T) {
 func TestTheCredentialCheckFindsWhatItLooksFor(t *testing.T) {
 	q := func(s string) string { return strconv.Quote(s) }
 	planted := map[string]string{
-		"field":      "x := Subscription{Secret: " + q("abc") + "}",
-		"assignment": "c.APIToken = " + q("abc"),
-		"comparison": "ok := c.APIToken != " + q("abc"),
-		"bearer":     "h := " + q("Bear"+"er abc"),
-		"env line":   "e := " + q("X_TO"+"KEN=abc\\n"),
-		"json":       "b := `{" + q("pass"+"word") + ":" + q("abc") + "}`",
-		"argument":   "s := serve(t, " + q("abc") + ")",
-		"built":      "secret := " + q("sk-") + " + strings.Repeat(" + q("x") + ", 8) + " + q("abc"),
+		"field":       "x := Subscription{Secret: " + q("abc") + "}",
+		"assignment":  "c.APIToken = " + q("abc"),
+		"comparison":  "ok := c.APIToken != " + q("abc"),
+		"bearer":      "h := " + q("Bear"+"er abc"),
+		"env line":    "e := " + q("X_TO"+"KEN=abc\\n"),
+		"json":        "b := `{" + q("pass"+"word") + ":" + q("abc") + "}`",
+		"argument":    "s := serve(t, " + q("abc") + ")",
+		"built":       "secret := " + q("sk-") + " + strings.Repeat(" + q("x") + ", 8) + " + q("abc"),
+		"joined json": "b := `{" + q("sec"+"ret") + ":\"` + tok + `\"}`",
+		"joined env":  "e := " + q("X_TO"+"KEN=") + " + tok",
 	}
 	params := map[string][]int{}
 	if err := credentialParams("decl.go", []byte("package p\nfunc serve(t int, token string) {}\n"), params); err != nil || len(params["serve"]) != 1 {
@@ -90,6 +92,13 @@ var (
 		regexp.MustCompile(`Bearer [A-Za-z0-9]`),
 		regexp.MustCompile(`_(TOKEN|SECRET|KEY)=(\\")?[^\s\\"]`),
 		regexp.MustCompile(`(?i)"(token|secret|password)"\s*:\s*"[^"]+"`),
+	}
+	// credentialKey is a credential's key written out with its value left to be joined on: `"secret":"` + v, or
+	// "OPENAI_API_KEY=" + v. sange's commit.test-credentials rule refuses a commit holding one, whatever v is, so a
+	// test builds such text with encoding/json or a helper (webhookJSON, envLine) instead.
+	credentialKey = []*regexp.Regexp{
+		regexp.MustCompile(`(?i)"(token|secret|password)"\s*:\s*"$`),
+		regexp.MustCompile(`(?:^|[^A-Za-z0-9_])[A-Z0-9_]*_(TOKEN|SECRET|KEY)=$`),
 	}
 )
 
@@ -203,6 +212,14 @@ func credentialLiterals(path string, src []byte, params map[string][]int) ([]str
 				report(x, "a credential compared with a written value")
 			}
 		case *ast.BasicLit:
+			if v, err := strconv.Unquote(x.Value); err == nil && x.Kind == token.STRING {
+				for _, re := range credentialKey {
+					if re.MatchString(v) {
+						report(x, "a credential's key written out for a value to be joined on")
+						break
+					}
+				}
+			}
 			if x.Kind == token.STRING {
 				for _, re := range credentialText {
 					if re.MatchString(x.Value) {

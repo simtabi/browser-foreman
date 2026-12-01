@@ -79,7 +79,7 @@ func TestHealthAndHostOriginGuard(t *testing.T) {
 
 func TestWritesNeedTheToken(t *testing.T) {
 	h := newServer(t, apiTok).Handler()
-	body := `{"url":"https://hooks.example.com/x","events":["*"],"secret":"` + hookSecret + `"}`
+	body := webhookJSON(t, "https://hooks.example.com/x", hookSecret)
 	if w := do(h, "POST", "/api/v1/webhooks", body, "127.0.0.1:8765", "", ""); w.Code != 401 {
 		t.Fatalf("no token: %d", w.Code)
 	}
@@ -93,7 +93,7 @@ func TestWritesNeedTheToken(t *testing.T) {
 	if w := do(h, "GET", "/api/v1/webhooks", "", "127.0.0.1:8765", "", apiTok); !strings.Contains(w.Body.String(), "hooks.example.com") || strings.Contains(w.Body.String(), hookSecret) {
 		t.Fatalf("list %s", w.Body)
 	}
-	if w := do(h, "POST", "/api/v1/webhooks", `{"url":"http://169.254.169.254/","events":["*"],"secret":"`+hookSecret+`"}`, "127.0.0.1:8765", "", apiTok); w.Code != 400 {
+	if w := do(h, "POST", "/api/v1/webhooks", webhookJSON(t, "http://169.254.169.254/", hookSecret), "127.0.0.1:8765", "", apiTok); w.Code != 400 {
 		t.Fatalf("metadata target: %d", w.Code)
 	}
 	if w := do(newServer(t, "").Handler(), "GET", "/api/v1/webhooks", "", "127.0.0.1:8765", "", rand.Text()); w.Code != 503 {

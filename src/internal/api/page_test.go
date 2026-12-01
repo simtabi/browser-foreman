@@ -42,7 +42,7 @@ func TestPageInLocalMode(t *testing.T) {
 	_, _ = s.Data.Commit(ctx, "main", 1, store.Change{Op: "edit", Summary: "x", Tree: tr}, time.Now())
 	w := get(s.Handler(), "/", signedIn(t, s))
 	body := w.Body.String()
-	if w.Code != 200 || !strings.Contains(body, `window.BF_V1 = {`) || !strings.Contains(body, `"token":"`+apiTok+`"`) {
+	if w.Code != 200 || !strings.Contains(body, `window.BF_V1 = {`) || !strings.Contains(body, jsonField("token", apiTok)) {
 		t.Fatalf("%d %s", w.Code, body)
 	}
 	if strings.Contains(body, "</script><script>alert") || strings.Contains(body, " ") {

@@ -111,7 +111,9 @@ Added while the phases above were built, each with tests and docs:
   provider's own list (`GET /api/v1/ai/models`); `make check` lints at CI's version.
 - v0.3.0: a security and reliability audit; two-way sync between a
   browser and its workspace; *Save this page* and a dead-page badge in the extension; a `postgres` storage driver;
-  link results shown while a check runs; `webhook` and `doctor` commands; blank snapshots taken again.
+  link results shown while a check runs; `webhook` and `doctor` commands; blank snapshots taken again; Firefox and
+  localised exports written back to the right roots; saves that send only what changed; who made each change in the
+  history; an MCP `redo` tool; `server.hosts` for accounts mode.
 - Left after it: true windowing of the bookmark list for libraries past about 50,000 bookmarks (measured: a click deep
   in a fully expanded list can take 0.6 to 1.8 s); the extensions' store listings; the hosted docs.
 

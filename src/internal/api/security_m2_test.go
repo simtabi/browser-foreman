@@ -21,7 +21,7 @@ func TestWebhookCreatedDoesNotCarryItsAddress(t *testing.T) {
 	ch, stop := s.Bus.Subscribe(4)
 	defer stop()
 	target := "https://hooks.example.com/" + rand.Text()
-	body := `{"url":"` + target + `","events":["*"],"secret":"` + rand.Text() + `"}`
+	body := webhookJSON(t, target, rand.Text())
 	if w := send(s.Handler(), "POST", "/api/v1/webhooks", body); w.Code != 201 {
 		t.Fatalf("create %d %s", w.Code, w.Body)
 	}
@@ -95,7 +95,7 @@ func TestFailingWithTheOwnersNameDoesNotLockTheOwnerOut(t *testing.T) {
 	addUser(t, s, "owner", store.RoleOwner, p)
 	h := s.Handler()
 	try := func(addr, password string) int {
-		r := httptest.NewRequest("POST", "/api/v1/auth/signin", strings.NewReader(`{"username":"owner","password":"`+password+`"}`))
+		r := httptest.NewRequest("POST", "/api/v1/auth/signin", strings.NewReader(signinJSON(t, "owner", password)))
 		r.Host, r.RemoteAddr = host, addr
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
