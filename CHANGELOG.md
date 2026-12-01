@@ -21,6 +21,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 - A local build (`make build`, `make cross`) is named by its release tag, `v0.3.0-…`; it was named `src/v0.3.0-…`
   after the Go module's tag on the same commit.
+- `make cross` leaves Finder's `.DS_Store` out of `build/checksums.txt`, where it failed the check as soon as Finder
+  showed the folder.
 
 ## [0.3.0] - 2026-12-01
 

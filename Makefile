@@ -83,7 +83,7 @@ cross: web  ## every target in build/targets.txt; on a Mac also the universal bi
 	  CGO_ENABLED=0 GOOS=$$os GOARCH=$$arch go -C src build -trimpath -ldflags '$(LDFLAGS)' -o ../build/$$dir/$(BINARY)_$${dir}_$$arch$$ext ./cmd/$(BINARY) || exit 1; \
 	done < build/targets.txt
 	@if [ "$$(go env GOHOSTOS)" = darwin ]; then $(LIPO) && $(APPBUNDLE); fi
-	cd build && find . -mindepth 2 -type f -not -path '*.app/*' | sed 's|^\./||' | sort | xargs shasum -a 256 > checksums.txt
+	cd build && find . -mindepth 2 -type f -not -path '*.app/*' -not -name .DS_Store | sed 's|^\./||' | sort | xargs shasum -a 256 > checksums.txt
 
 web:  ## build the web interface (TypeScript) and stage it for embedding in the binary
 	cd web && npm install --no-audit --no-fund && npm run build:web
