@@ -23,7 +23,12 @@ type checkRunner struct {
 	order []string            // job ids, oldest first
 	stats map[string]*statBox // per job: what changed
 	live  string              // the running job's id, "" when none
+	after sync.WaitGroup      // each job's goroutine: its wait, report and follow-up lookups
 }
+
+// waitChecks waits until every link check's goroutine has ended, follow-up lookups included, so nothing writes to
+// the store afterwards. Tests call it before their folders are removed.
+func (s *Server) waitChecks() { s.checks.after.Wait() }
 
 // statBox holds one check's counts with the lock its callbacks hold while counting, so a reader takes a copy under
 // the same lock instead of reading them as they change.
@@ -298,7 +303,9 @@ func (s *Server) StartCheck(wsID string, urls []string) (*linkcheck.Job, error) 
 	s.checks.order = append(s.checks.order, id)
 	s.forgetOldChecks()
 	_, _ = s.Bus.Publish("linkcheck.started", map[string]any{"id": id, "workspace": wsID, "total": job.Total})
+	s.checks.after.Add(1)
 	go func() {
+		defer s.checks.after.Done()
 		job.Wait()
 		flush()
 		v := job.View()
