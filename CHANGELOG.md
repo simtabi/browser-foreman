@@ -7,6 +7,10 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Added
 
+- The page saves only what changed: `PATCH /api/v1/workspaces/{id}/tree` takes the changed nodes since the head in
+  `If-Match`, and the server rebuilds and records the tree as a whole-tree save would. One edit in a 4,000-bookmark
+  workspace sent about 31 KB instead of 596 KB, small enough to go out as the tab closes. A page left as it loaded
+  sends nothing, and leaving a page after an edit no longer sends a save that changes nothing.
 - The MCP server has a `redo` tool, the partner of `undo`; a folder-scoped client cannot use it.
 - `server.hosts`: in accounts mode, the names the server answers to; any other Host is refused, which closes DNS
   rebinding there too. Empty (the default) answers any name, as before.

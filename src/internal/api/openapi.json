@@ -1171,6 +1171,38 @@
             "description": "The head you last saw (the workspace's ETag); a stale one answers 412"
           }
         ]
+      },
+      "patch": {
+        "summary": "Save only what changed since the head in If-Match; the server rebuilds the whole tree and records it as a PUT would",
+        "tags": [
+          "Bookmarks"
+        ],
+        "x-role": "editor",
+        "description": "Body: {root, nodes: [{id, kind, title, url?, note?, added?, rating?, tags?, children?: [ids]}], trash?, count}. If-Match is required (428 without it, 412 when stale). A patch that does not fit the saved tree answers 422: send the whole tree with PUT instead.",
+        "responses": {
+          "default": {
+            "description": "JSON; errors are {\"error\": \"message\"}"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "The head the patch was made against; required"
+          }
+        ]
       }
     },
     "/api/v1/linkchecks": {

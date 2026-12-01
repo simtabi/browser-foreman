@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const files = readdirSync(here).filter((f) => f.endsWith(".test.mjs")).sort();
-// Measured 2026-11-30: 21 files. Fewer means the folder or the pattern moved, not that the tests are done.
-const floor = 21;
+// Measured 2026-11-30: 22 files. Fewer means the folder or the pattern moved, not that the tests are done.
+const floor = 22;
 if (files.length < floor) {
   console.error(`found ${files.length} test files in ${here}, fewer than ${floor}`);
   process.exit(1);

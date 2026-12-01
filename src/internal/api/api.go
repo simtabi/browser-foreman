@@ -152,6 +152,7 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("POST /api/v1/workspaces/{id}/purge", s.require(store.RoleOwner, s.purgeWorkspace))
 	m.HandleFunc("POST /api/v1/workspaces/{id}/changes", s.require(store.RoleEditor, s.postChanges))
 	m.HandleFunc("PUT /api/v1/workspaces/{id}/tree", s.require(store.RoleEditor, s.putTree))
+	m.HandleFunc("PATCH /api/v1/workspaces/{id}/tree", s.require(store.RoleEditor, s.patchTree))
 	m.HandleFunc("POST /api/v1/workspaces/{id}/nodes", s.require(store.RoleEditor, s.createNode))
 	m.HandleFunc("PATCH /api/v1/workspaces/{id}/nodes/{node}", s.require(store.RoleEditor, s.updateNode))
 	m.HandleFunc("POST /api/v1/workspaces/{id}/move", s.require(store.RoleEditor, s.moveNodes))

@@ -3,6 +3,7 @@
 // page already uses: the page's saves become PUT /api/v1/workspaces/{id}/tree, undo and redo go to the server.
 
 import { type Media, toPage, fromPage, linkFields, type V1Tree, type V1Link, type PageState } from "./v1";
+import { treePatch } from "./tree-delta";
 import { legacy } from "./v1-compat";
 import { watchRequests } from "./busy";
 import { markDone, markSending, waitPast } from "./save-mark";
@@ -81,16 +82,26 @@ if (boot) {
 
   let timer: ReturnType<typeof setTimeout> | undefined, sending: Promise<void> | null = null, dirty = false, lastSent = "";
   const id = boot.workspace.id;
+  // The tree the server holds at a head, as this page would send it: a save made on that head sends only what changed
+  // (tree-delta.ts, PATCH), and a page left as it loaded sends nothing at all.
+  let saved: { tree: V1Tree; head: number } = { tree: fromPage(state, urls, page, newId), head };
+  const loaded = JSON.stringify(saved.tree);
   // What the save button area says: the page writes "Edited" as soon as an edit is made; this follows the save itself.
   const status = (text: string): void => { const e = document.getElementById("edited"); if (e) e.textContent = text; };
   const send = async (): Promise<void> => {
     dirty = false;
-    const body = JSON.stringify(fromPage(state, urls, page, newId));
-    if (body === lastSent) return; // nothing changed since the last save (hiding the tab re-saved the whole tree)
+    const full = fromPage(state, urls, page, newId), body = JSON.stringify(full);
+    if (body === (lastSent || loaded)) return; // nothing changed since the last save, or since the page loaded
     keep(localStorage, id, head, body); // the edit survives the page closing before the server confirms it (unsent.ts)
     markSending(sessionStorage, id, head); // cleared below once answered; left behind if the page closes first
     status("Saving…");
-    const r = await fetch(`${base}/tree`, { method: "PUT", headers: { ...headers(), "If-Match": `"${head}"` }, body, keepalive: body.length < 60_000 });
+    const put = (): Promise<Response> => fetch(`${base}/tree`, { method: "PUT", headers: { ...headers(), "If-Match": `"${head}"` }, body, keepalive: body.length < 60_000 });
+    let r: Response;
+    const patch = saved.head === head ? JSON.stringify(treePatch(saved.tree, full)) : "";
+    if (patch && patch.length < body.length) {
+      r = await fetch(`${base}/tree`, { method: "PATCH", headers: { ...headers(), "If-Match": `"${head}"` }, body: patch, keepalive: patch.length < 60_000 });
+      if (r.status === 422) r = await put(); // the patch did not fit what the server holds: send the whole tree
+    } else r = await put();
     markDone(sessionStorage, id);
     if (r.status === 412) return status("Not saved: changed somewhere else"), banner("Changed somewhere else", "Another window, the extension or the API changed these bookmarks after this page loaded, so your last edit was not saved yet.", "warning",
       [{ label: "Reload", run: () => location.reload(), primary: true }, { label: "Keep my change", run: () => void keepMine() }]);
@@ -99,6 +110,10 @@ if (boot) {
     lastSent = body;
     drop(localStorage, id, body);
     if (j.entry) { head = j.entry.seq; ws.can = { undo: j.entry.summary, redo: null }; }
+    saved = { tree: full, head };
+    // An item trashed on this page has no time in page.trashed yet, so fromPage would stamp it with "now" again on
+    // every later build, and leaving the page would then send a save that changes nothing. Keep the time just sent.
+    for (const t of full.trash ?? []) page.trashed[t.node.id] ??= t.reason ? { at: t.at, reason: t.reason } : { at: t.at };
     if (!sending || !dirty) status(`Saved · change #${head}`);
     document.getElementById("bfSaveBanner")?.remove();
   };

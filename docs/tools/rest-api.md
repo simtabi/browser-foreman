@@ -65,6 +65,7 @@ role each needs in `x-role`); a test fails if a route and the document ever disa
 | `GET` | `/api/v1/workspaces/{id}/export` | viewer | a download: `?format=html` (default, every browser imports it) or `chrome`; `?at=N` for an earlier state |
 | `POST` | `/api/v1/workspaces/{id}/changes` | editor | body `{base?, ops: [...]}`: several changes as one entry, all or none |
 | `PUT` | `/api/v1/workspaces/{id}/tree` | editor | body `{root, trash?}`: the whole tree at once (the web interface saves this way); the server works out what changed, checks it by the same rules and publishes those events; an unchanged tree records nothing (`200`) |
+| `PATCH` | `/api/v1/workspaces/{id}/tree` | editor | only what changed since the head in `If-Match` (required): `{root, nodes: [records, children as ids], trash?, count}`; the server rebuilds the tree and records it as `PUT` would; `422` when the patch does not fit, then send the whole tree |
 | `POST` | `/api/v1/workspaces/{id}/nodes` | editor | body `{parent, index?, kind, title, url?, note?}`: add a bookmark or folder |
 | `PATCH` | `/api/v1/workspaces/{id}/nodes/{node}` | editor | body any of `{title, url, note}` |
 | `POST` | `/api/v1/workspaces/{id}/move` | editor | body `{ids, parent, index?}`; moved in the order given |
