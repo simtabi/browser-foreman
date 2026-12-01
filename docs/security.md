@@ -75,6 +75,12 @@ What Browser Foreman protects, and how. Report a weakness privately: see [SECURI
 
 `server.mode: accounts` turns on sign-in. It is the mode to use when the server listens beyond loopback.
 
+- **Host names.** Accounts mode is reached by names this program cannot know in advance, so it answers any Host
+  unless `server.hosts` lists them; set it, and a request through any other name (DNS rebinding) is refused, loopback
+  names excepted. Without it, a rebinding page still cannot act as anyone: sessions are cookies bound to the real
+  name and tokens are never sent on their own, so it can read only what is open to everybody (health, version and
+  the sign-in page).
+
 - **Encrypt the traffic.** Over plain `http`, passwords, session cookies and tokens cross the network in clear text.
   Serve `https` directly with `server.tls_cert` and `server.tls_key`, or put a TLS proxy in front and list it in
   `server.trusted_proxy`: only from those addresses are `X-Forwarded-Proto` (which makes the cookie `Secure`) and

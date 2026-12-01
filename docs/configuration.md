@@ -48,6 +48,7 @@ on. Each setting shows where its value comes from (the default, a config file, `
 | `server.mode` | `BROFO_SERVER_MODE` | `local` | `local`: one owner, loopback only, no sign-in; `accounts`: people sign in; see [security](security.md#accounts) |
 | `server.tls_cert` | `BROFO_SERVER_TLS_CERT` | — | a PEM certificate file: serve `https` directly (with `server.tls_key`); for `accounts` mode reached from other computers |
 | `server.tls_key` | `BROFO_SERVER_TLS_KEY` | — | the certificate's PEM private key file; both or neither |
+| `server.hosts` | — | any | in `accounts` mode, the names the server answers to besides loopback (`bookmarks.example.com`, no port); a request through another Host is refused; see [security](security.md#accounts) |
 | `server.trusted_proxy` | — | — | addresses or CIDR ranges of a TLS proxy in front of the server; only from them are `X-Forwarded-Proto` (for the `Secure` cookie) and `X-Forwarded-For` (for sign-in limits) believed |
 | `storage.driver` | `BROFO_STORAGE_DRIVER` | `sqlite` | `sqlite`, `json` or `postgres`; see [storage](tools/storage.md) |
 | `storage.path` | `BROFO_STORAGE_PATH` | the state folder | where data is kept (`sqlite`, `json`) |

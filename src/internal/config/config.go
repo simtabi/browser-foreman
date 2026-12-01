@@ -49,6 +49,35 @@ type Server struct {
 	// TrustedProxy lists the addresses or ranges (CIDR) of a TLS proxy in front of the server. Only from those are
 	// X-Forwarded-Proto (is the visit https?) and X-Forwarded-For (who is the client?) believed.
 	TrustedProxy []string `json:"trusted_proxy,omitempty" ui:"risky" help:"Addresses or CIDR ranges of a TLS proxy in front of the server; only its X-Forwarded headers are believed."`
+	// Hosts are the names accounts mode answers to (bookmarks.example.com), besides loopback. Empty: any name, as
+	// before; set, a request through any other Host is refused, which closes DNS rebinding in accounts mode too.
+	// local mode answers on loopback names only, whatever this says.
+	Hosts []string `json:"hosts,omitempty" ui:"risky" help:"In accounts mode, the names the server answers to (besides localhost). Empty: any."`
+}
+
+// HostAllowed says whether accounts mode answers a request through hostport: a loopback name, or one of Hosts
+// (case-insensitive, any port); every name when Hosts is empty.
+func (s Server) HostAllowed(hostport string) bool {
+	if len(s.Hosts) == 0 {
+		return true
+	}
+	host := hostport
+	if h, _, err := net.SplitHostPort(hostport); err == nil {
+		host = h
+	}
+	host = strings.Trim(host, "[]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	for _, h := range s.Hosts {
+		if strings.EqualFold(host, h) {
+			return true
+		}
+	}
+	return false
 }
 
 // Behind says whether ip is one of the trusted proxies.
@@ -349,6 +378,11 @@ func (c Config) Validate() error {
 	for _, p := range c.Server.TrustedProxy {
 		if _, _, err := net.ParseCIDR(p); err != nil && net.ParseIP(p) == nil {
 			return fmt.Errorf("server.trusted_proxy %q: use an address or a CIDR range", p)
+		}
+	}
+	for _, h := range c.Server.Hosts {
+		if h == "" || strings.ContainsAny(h, ":/ ") {
+			return fmt.Errorf("server.hosts %q: use a bare name, such as bookmarks.example.com (no port or scheme)", h)
 		}
 	}
 	if o := c.Server.Open; o != "auto" && o != "always" && o != "never" {

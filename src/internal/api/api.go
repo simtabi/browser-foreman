@@ -247,6 +247,10 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			writeErr(w, http.StatusForbidden, "this server answers on localhost only")
 			return
 		}
+		if s.Cfg.Server.Mode == config.ModeAccounts && !s.Cfg.Server.HostAllowed(r.Host) {
+			writeErr(w, http.StatusForbidden, "this server answers to its configured names only (server.hosts)")
+			return
+		}
 		// A browser extension may call in: it still needs a paired token (or a one-time code to pair).
 		ext := extensionOrigin(r.Header.Get("Origin"))
 		if o := r.Header.Get("Origin"); o != "" && !ext && o != "http://"+r.Host && o != "https://"+r.Host {

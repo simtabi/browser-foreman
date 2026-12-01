@@ -7,6 +7,8 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ### Added
 
+- `server.hosts`: in accounts mode, the names the server answers to; any other Host is refused, which closes DNS
+  rebinding there too. Empty (the default) answers any name, as before.
 - The link re-check card says which outside services a run asks (GitHub, through `gh`, and the Stack Exchange API).
   History entries with no recorded author read "not recorded"; write-back's own entries are recorded as write-back.
 - Each history entry records who made it (`by`): the user, the API token's name when one was used, "via MCP" for the

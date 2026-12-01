@@ -227,3 +227,29 @@ func TestBackupIsReadInPieces(t *testing.T) {
 		t.Fatalf("a cut-off file: %d workspaces read before the cut, err %v", len(got.Workspaces), err)
 	}
 }
+
+// Accounts mode with server.hosts answers its own names and loopback only; without it, any name, as before.
+func TestAccountsModeAnswersItsConfiguredNames(t *testing.T) {
+	s := accountsServer(t)
+	h := s.Handler()
+	at := func(host string) int {
+		r := httptest.NewRequest("GET", "/api/v1/health", nil)
+		r.Host = host
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w.Code
+	}
+	if got := at("rebound.example:8765"); got != 200 {
+		t.Fatalf("no server.hosts: any name, as before: %d", got)
+	}
+	s.Cfg.Server.Hosts = []string{"bookmarks.example.com"}
+	h = s.Handler()
+	for host, want := range map[string]int{
+		"bookmarks.example.com": 200, "BOOKMARKS.example.com:443": 200, "127.0.0.1:8765": 200, "localhost": 200, "[::1]:8765": 200,
+		"rebound.example:8765": 403, "bookmarks.example.com.evil.test": 403,
+	} {
+		if got := at(host); got != want {
+			t.Errorf("Host %s: %d, want %d", host, got, want)
+		}
+	}
+}

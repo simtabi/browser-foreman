@@ -126,3 +126,19 @@ func TestInitWritesPrivateFilesOnce(t *testing.T) {
 		t.Fatalf("round trip: %+v %v", c, err)
 	}
 }
+
+// server.hosts takes bare names: a port, a scheme or an empty entry is refused when the configuration loads.
+func TestServerHostsAreBareNames(t *testing.T) {
+	for _, bad := range []string{"", "bookmarks.example.com:443", "https://bookmarks.example.com", "two words"} {
+		c := Defaults()
+		c.Server.Hosts = []string{bad}
+		if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "server.hosts") {
+			t.Errorf("%q: %v", bad, err)
+		}
+	}
+	c := Defaults()
+	c.Server.Hosts = []string{"bookmarks.example.com"}
+	if err := c.Validate(); err != nil {
+		t.Fatal(err)
+	}
+}
