@@ -28,6 +28,10 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 - `make cross` leaves Finder's `.DS_Store` out of `build/checksums.txt`, where it failed the check as soon as Finder
   showed the folder.
 
+### Changed
+
+- `modelcontextprotocol/go-sdk` v1.9.0 and `modernc.org/sqlite` v1.63.0 (Dependabot #18).
+
 ## [0.3.0] - 2026-12-01
 
 A security, reliability and hygiene pass over the whole project (the server, the web page, the extension, the tests,
