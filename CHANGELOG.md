@@ -5,6 +5,12 @@ All notable changes are recorded here, following [Keep a Changelog](https://keep
 
 ## [Unreleased]
 
+### Security
+
+- **The build uses Go 1.27.5**, which fixes GO-2026-7037, 7038, 7039, 7049, 7051 and 7052 in the
+  standard library. The Anthropic SDK moves to v2.24.0, `golang.org/x/crypto` to v0.62.0 and
+  `golang.org/x/net` to v0.65.0.
+
 ### Added
 
 - **Browser Foreman.app** for macOS: `make app` (and `make cross` on a Mac) writes `build/macos/Browser Foreman.app`
